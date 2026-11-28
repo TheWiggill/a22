@@ -29,6 +29,8 @@ adds a RAM buffer.
 | sprint 1, `2030f09` | 570,624 B | **10,940 B** | 9,224 B | **1,032 B** | 6,768 B flash (5 KB), 112 B SRAM (80 B) |
 | sprint 1 shrunk, `49b6cee` | 567,500 B | 14,064 B | 9,224 B | 1,032 B | non-drawing code built for size: 3,124 B back |
 | sprint 2, `b5ba1da` | 569,656 B | **11,908 B** | 9,112 B | **920 B** | 2,156 B flash (2 KB), 112 B SRAM (100 B) |
+| CYCLE's KEYS out, `6f5d34a` | 553,200 B | 28,364 B | 9,112 B | 920 B | 16,456 B back |
+| sprint 3, `cc10079` | 558,944 B | **22,620 B** | 8,920 B | **728 B** | 5,744 B flash (5 KB), 192 B SRAM (160 B) |
 
 ## Rules for every sprint
 
@@ -103,6 +105,10 @@ the spare against 200 B estimated for both. The owner's choice is due before spr
 **The owner's choice (2026-11-28): CYCLE's KEYS bank goes** (16.5 KB of data; its two places become STR+RD and
 STEP-S+R, STRING and REED blended). Expected about 28 KB free afterwards, to be read from CI's next build of
 `chords-edit`: the gate is then passed with room for an overrun.
+
+**After sprint 3 (2026-11-28, CI runs 46181015880 and 46181018284): passed.** KEYS out left 28,364 B; sprint 3 took
+5,744 B (15% over), leaving 22,620 B against the 7 KB sprint 4 and the margin ask. SRAM: 728 B over the spare against
+40 B estimated for sprint 4.
 
 ## Sprint 3: the chord loop
 
