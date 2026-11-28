@@ -51,6 +51,10 @@ static const char *const O_CHSCALE[] = {"TRIAD", "7TH", "SUS2", "SUS4", "ADD9", 
 static const char *const O_CHSHAPE[] = {"MAJ", "MIN", "SUS4", "7", "MIN7", "MAJ7", "POWER", "OCT"};
 static const char *const O_CHMEM[]   = {"MEM"};
 static const char *const O_VOICING[] = {"CLOSE", "OPEN", "DROP2", "+BASS", "SMOOTH"};
+static const char *const O_LCHORD[]  = {"-", "PAD 1", "PAD 2", "PAD 3", "PAD 4", "PAD 5", "PAD 6", "PAD 7", "PAD 8",
+                                        "REST"};                 /* CHORD LOOP's CHORD: none, a pad, REST */
+static const char *const O_LTRK[]    = {"OFF", "T1", "T2", "T3", "T4"};      /* PLAY's CHORDS and BASS */
+static const char *const CHORD_SUBT[3] = {"PADS", "LOOP", "PLAY"};
 /* CHORDS' MODE as the knob steps through it, and each step's stored value (PADS is stored last, so older
  * firmware reads it as OFF) */
 static const char *const O_CHKNOB[]  = {"OFF", "PADS", "MEMORY", "SCALE", "SHAPE"};
@@ -104,12 +108,13 @@ SMALL int ui_subpage(void) { return page == PG_ARP ? arp_sub() : subpage[page]; 
 /* MIX's subpage names: drawn as its title, and spoken as SELECT turns to it */
 static const char *const MIX_SUBT[6] = {"MIX VOL", "MIX PAN", "FX SEND", "MASTER", "KEY", "MIX OUT"};
 
-/* LANE (TAPE's third subpage): BAR is the cursor, a UI value that is not saved. The three fields are a mirror of the
+/* LANE (TAPE's third subpage): BAR is the cursor, a UI value that is not saved, which CHORD LOOP shares. The fields
+ * (ROOT, SCALE, DEG and CHORD LOOP's CHORD) are a mirror of the
  * cursor bar's entry (0 for a dash, else the engine's value + 1): a turn posts to the engine, which writes the tape
  * a moment later, so the knob would lag a frame; the mirror is held for a few frames after a turn, and is read from
  * the engine otherwise (so it follows a tape load, CLEAR ALL, a take) */
-static uint8_t lane_bar, lane_m[3], lane_pend;
-static char lane_head[16];
+static uint8_t lane_bar, lane_m[4], lane_pend;
+static char lane_head[20];
 SMALL const char *ui_lane_head(void) { return lane_head; }
 static int lane_bars(void) { return 1 << (st.seq[1] < 6 ? st.seq[1] : 2); }
 static SMALL int lane_on(void) { return st.seq[0] == SEQ_TAPE && subpage[PG_SEQ] == 2; }
@@ -118,7 +123,7 @@ static void lane_read(void)
     int f;
     if (lane_bar >= lane_bars()) lane_bar = (uint8_t)(lane_bars() - 1);
     if (lane_pend) return;
-    for (f = 0; f < 3; f++)
+    for (f = 0; f < 4; f++)
         lane_m[f] = (uint8_t)(eng_lane_get(lane_bar, f) + 1);
 }
 
@@ -129,7 +134,7 @@ static int page_nsub(int pg)
     case PG_MIX: return 6;   /* 0 VOL, 1 PAN, 2 FX SEND, 3 MASTER EQ/DRIVE, 4 KEY, 5 OUT */
     case PG_ENV: return 2;   /* 0 AMP ADSR, 1 MOD ENV */
     case PG_GLO: return 2;   /* 0 GLOBAL, 1 KEYS */
-    case PG_CHORD: return 2; /* 0 PADS, 1 PLAY */
+    case PG_CHORD: return 3; /* 0 PADS, 1 LOOP, 2 PLAY */
     case PG_SEQ: return st.seq[0] == SEQ_TAPE ? 3 : 2;   /* 0 TAPE DECK, 1 TAPE EDIT, 2 LANE (or STEP) */
     default:     return 1;
     }
@@ -211,10 +216,16 @@ const ParamDef *page_param(int pg, int i)
             dyn_p.kind = PK_ENUM;
             if (i == 2) { dyn_p.name = "TYPE"; dyn_p.max = u.type == CH_MEM ? CH_MEM : CH_MEM - 1; dyn_p.opts = CH_TYPE_NAMES; }
             else { dyn_p.name = "INV"; dyn_p.max = u.n - 1; dyn_p.opts = O_INV; }
-        } else if (sub == 1 && i == 0) {
-            dyn_p.name = "VOICING"; dyn_p.kind = PK_ENUM; dyn_p.max = VOICE_SMOOTH; dyn_p.opts = O_VOICING;
+        } else if (sub == 1 && i == 0) {         /* LOOP: the bar in hand (the lane's cursor) and its CHORD */
+            dyn_p.name = "BAR"; dyn_p.kind = PK_INT; dyn_p.max = lane_bars() - 1;
         } else if (sub == 1 && i == 1) {
+            dyn_p.name = "CHORD"; dyn_p.kind = PK_ENUM; dyn_p.max = 9; dyn_p.opts = O_LCHORD;
+        } else if (sub == 2 && i == 0) {
+            dyn_p.name = "VOICING"; dyn_p.kind = PK_ENUM; dyn_p.max = VOICE_SMOOTH; dyn_p.opts = O_VOICING;
+        } else if (sub == 2 && i == 1) {
             dyn_p.name = "STRUM"; dyn_p.max = 100;
+        } else if (sub == 2) {                   /* where the chord loop goes: OFF, T1..T4 */
+            dyn_p.name = i == 2 ? "CHORDS" : "BASS"; dyn_p.kind = PK_ENUM; dyn_p.max = 4; dyn_p.opts = O_LTRK;
         }
         return &dyn_p;
     }
@@ -295,7 +306,15 @@ uint8_t *page_value(int pg, int i)
             return &knob;
         }
         if (sub == 0 && i == 1 && (st.chord[0] == CHORD_SCALE || st.chord[0] == CHORD_SHAPE)) return &st.chord[1];
-        if (sub == 1 && i < 2) return &st.chord[2 + i];
+        if (sub == 1 && i < 2) {                 /* LOOP: the lane's cursor and the mirror of its CHORD */
+            lane_read();
+            return i == 0 ? &lane_bar : &lane_m[3];
+        }
+        if (sub == 2 && i < 2) return &st.chord[2 + i];
+        if (sub == 2) {                          /* (spare[1] 0 is T1, spare[2] 0 T2: in the knob's order here) */
+            knob = (uint8_t)(eng_loop_track(i - 2) + 1);
+            return &knob;
+        }
         empty = 0;
         return &empty;
     }
@@ -591,7 +610,8 @@ static APART void value_text(int pg, int i, char *out)
         out[0] = 0;
         return;
     }
-    if (pg == PG_SEQ && st.seq[0] == SEQ_TAPE && (subpage[pg] == 1 || subpage[pg] == 2) && i == 0) {
+    if (((pg == PG_SEQ && st.seq[0] == SEQ_TAPE && (subpage[pg] == 1 || subpage[pg] == 2)) ||
+         (pg == PG_CHORD && subpage[pg] == 1)) && i == 0) {
         put_i(out, v + 1);                       /* IN BAR: bars counted from 1, as its toast and the tape's */
         return;
     }
@@ -780,6 +800,17 @@ SMALL void h1_key(int key, int down)
         int note, pad;
         if (key_down[key]) return;
         set_asked = 0;
+        if (page == PG_CHORD && subpage[PG_CHORD] == 1 && (btn_held & (1u << H1_BTN_EDIT)) && pad_key_of(key) >= 0) {
+            pad = pad_key_of(key);               /* CHORD LOOP: EDIT + a chord key writes the bar in hand, moves on */
+            btn_fired[H1_BTN_EDIT] = 3;          /* (and plays the pad: the progression heard as it is written) */
+            eng_post_lane(lane_bar, 3, pad);
+            lane_bar = (uint8_t)((lane_bar + 1) % lane_bars());
+            lane_pend = 0;
+            key_down[key] = KD_PAD;
+            key_note[key] = (uint8_t)pad;
+            eng_post(EV_PAD_ON, pad);
+            return;
+        }
         if ((st.spare[0] >> st.track & 1u) && !midi_listen && !midi_said) {
             midi_said = 1;                       /* (MIX OUT MIDI with no computer: silent, and why) */
             toast("MIDI ONLY: NO USB", 0, 0, 0, -1);
@@ -1317,6 +1348,16 @@ static APART void set_param(int i, int v)
         }
         return;
     }
+    if (page == PG_CHORD && subpage[PG_CHORD] == 1) {   /* LOOP: as the lane's BAR, and its CHORD */
+        if (i == 0) { lane_bar = (uint8_t)v; lane_pend = 0; lane_read(); }
+        else if (i == 1) { lane_m[3] = (uint8_t)v; lane_pend = 6; eng_post_lane(lane_bar, 3, v ? v - 1 : 31); }
+        return;
+    }
+    if (page == PG_CHORD && subpage[PG_CHORD] == 2 && i >= 2) {   /* CHORDS, BASS: back to spare's order */
+        st.spare[i - 1] = (uint8_t)((v + (i == 2 ? 4 : 3)) % 5);
+        mark_dirty();
+        return;
+    }
     if (page == PG_SEQ && st.seq[0] == SEQ_STEP && i == 0) { set_seq_mode(v); return; }
     if (page == PG_SEQ && ((st.seq[0] == SEQ_TAPE && subpage[PG_SEQ] == 0 && i == 0) ||
                            (st.seq[0] == SEQ_STEP && i == 2))) {
@@ -1463,7 +1504,7 @@ SMALL int h1_control(int enc, int *lo, int *hi, const char **name, const char **
             d = put_i(d, v + 1);
             if (page == PG_MIX && v < 6) put_s(put_s(d, " "), MIX_SUBT[v]);
             if (page == PG_SEQ && v == 2 && st.seq[0] == SEQ_TAPE) put_s(put_s(d, " "), "LANE");
-            if (page == PG_CHORD) put_s(put_s(d, " "), v ? "PLAY" : "PADS");
+            if (page == PG_CHORD && v < 3) put_s(put_s(d, " "), CHORD_SUBT[v]);
         }
         break;
     default: {
@@ -1984,7 +2025,7 @@ static int lane_numeral(int b, char *out)       /* (returns 1 for a minor one: t
 }
 static int lane_entry(int b)                     /* an entry starts at bar b */
 {
-    return eng_lane_get(b, 0) >= 0 || eng_lane_get(b, 1) >= 0 || eng_lane_get(b, 2) >= 0;
+    return eng_lane_get(b, 0) >= 0 || eng_lane_get(b, 1) >= 0 || eng_lane_get(b, 2) >= 0 || eng_lane_get(b, 3) >= 0;
 }
 static int lane_first(int bars)                  /* the first bar with an entry, bars if none */
 {
@@ -2006,10 +2047,13 @@ static void lane_head_update(void)
         uint8_t key;
         int b = (int)(seq.loop_pos * (f32)seq.bars);
         char *d;
+        int pc, type;
         b = iclamp(b, 0, seq.bars - 1);
         key = eng_key_at(b);
-        d = put_s(lane_head, O_ROOT[key_root(key) % 12]);
-        d = put_s(put_s(d, " "), SC[key_scale(key) & 7]);
+        if (eng_loop_sounding(&pc, &type))      /* (the chord loop's chord, "G MAJ7", else the key, "D MAJ") */
+            d = put_s(put_s(put_s(lane_head, O_ROOT[pc % 12]), " "), ch_type_name(type));
+        else
+            d = put_s(put_s(put_s(lane_head, O_ROOT[key_root(key) % 12]), " "), SC[key_scale(key) & 7]);
         if (key_scale(key)) {
             d = put_s(d, " . ");
             lane_head_minor = lane_numeral(b, d);
@@ -2050,8 +2094,15 @@ static void draw_lane_cells(void)
         g_color(GC_SLATE);
         {
             char nb[6];
+            int c = eng_lane_get(b, 3);
             put_i(nb, b + 1);
             g_text(x + cw * 0.5f, 104.0f, nb, 7.0f, 1.0f, 0.7f, 1);
+            if (c >= 0) {                                 /* its CHORD: P and the pad's number, or REST */
+                if (c < 8) { nb[0] = 'P'; put_i(nb + 1, c + 1); }
+                else put_s(nb, "REST");
+                g_color(GC_GOLD);
+                g_text(x + cw * 0.5f, 112.0f, nb, 6.0f, 1.0f, 0.9f, 1);
+            }
         }
     }
 }
@@ -2381,11 +2432,80 @@ static void draw_chord_play(void)
     chord_keyboard(72.0f, 42.0f, note[0] / 12 * 12, note, n, KCOL[st.track & 3]);
 }
 
+/* CHORD LOOP: the bars around the bar in hand (the lane's cursor), each with its own CHORD as the pad is now, in that
+ * bar's key; the playhead's outlined in cyan with how far through it is, the bar in hand white */
+static void draw_chord_loop(void)
+{
+    int bars = lane_bars(), n = bars < 8 ? bars : 8, b0 = iclamp((int)lane_bar - 3, 0, bars - n), i;
+    int play = seq.loop_state == LOOP_PLAY || seq.loop_state == LOOP_REC || seq.loop_state == LOOP_DUB;
+    f32 at = seq.loop_pos * (f32)bars;
+    int head = iclamp((int)at, 0, bars - 1);
+    uint8_t key = eng_key_at(lane_bar);
+    char kn[16];
+    g_color(GC_SLATE);
+    g_text(8.0f, 32.0f, "EDIT+KEY: SET BAR", 8.0f, 1.2f, 0.9f, 0);
+    put_s(put_s(put_s(kn, O_ROOT[key_root(key) % 12]), " "), O_SCALE[key_scale(key) & 7]);
+    g_color(GC_GOLD);
+    g_text(232.0f, 32.0f, kn, 8.0f, 1.2f, 1.0f, 2);
+    for (i = 0; i < n; i++) {
+        int b = b0 + i, c = eng_lane_get(b, 3), cur = b == lane_bar;
+        f32 x = 4.0f + (f32)(i & 3) * 58.0f, y = i < 4 ? 48.0f : 110.0f, w = 54.0f, h = 58.0f;
+        char nb[6];
+        if (cur) { g_color(GC_WHITE); g_rect(x, y, w, h, 0.2f); }
+        g_color(cur ? GC_WHITE : GC_SLATE);
+        g_box(x, y, w, h, cur ? 1.6f : 1.0f, cur ? 0.9f : 0.35f);
+        if (c >= 0 && c < 8) { g_color(KCOL[st.track & 3]); g_rect(x, y - 3.0f, w, 2.0f, 0.9f); }
+        if (play && b == head) {
+            g_color(GC_CYAN);
+            g_box(x - 1.5f, y - 1.5f, w + 3.0f, h + 3.0f, 1.8f, 1.0f);
+            g_rect(x + 3.0f, y + h - 5.0f, (w - 6.0f) * clampf(at - (f32)head, 0.0f, 1.0f), 2.5f, 1.0f);
+        }
+        g_color(GC_SLATE);
+        put_i(nb, b + 1);
+        g_text(x + 4.0f, y + 4.0f, nb, 7.0f, 1.0f, 0.75f, 0);
+        if (c >= 0 && c < 8) {
+            ChUser u;
+            eng_pad_get(c, &u);
+            g_color(GC_WHITE);
+            fit_text(x + w * 0.5f, y + 14.0f, O_ROOT[ch_base(u.off, key_root(eng_key_at(b)), 0) % 12], 17.0f, w - 8.0f, 1.0f);
+            fit_text(x + w * 0.5f, y + 38.0f, ch_type_name(u.type), 8.0f, w - 6.0f, 0.85f);
+        } else if (c == 8) {
+            g_color(GC_WHITE);
+            fit_text(x + w * 0.5f, y + 25.0f, "REST", 9.0f, w - 8.0f, 0.8f);
+        } else {
+            g_color(GC_SLATE);
+            g_line(x + 14.0f, y + 30.0f, x + w - 14.0f, y + 30.0f, 2.0f, 0.6f);
+        }
+    }
+}
+
+static void draw_loop_tracks(void)               /* PLAY: where the chord loop's chords and bass go, and how */
+{
+    static const char *const W[2] = {"CHORDS: ", "BASS: "};
+    int k;
+    for (k = 0; k < 2; k++) {
+        int t = eng_loop_track(k);
+        f32 y = 124.0f + (f32)k * 22.0f;
+        char s[20], *d = put_s(s, W[k]);
+        if (t < 0) put_s(d, "OFF");
+        else put_i(put_s(put_s(d, O_TRK[t]), " CH "), t + 1);
+        g_color(t < 0 ? GC_SLATE : KCOL[t]);
+        g_text(8.0f, y, s, 9.0f, 1.3f, 0.95f, 0);
+        if (t >= 0) {
+            int midi = (int)(st.spare[0] >> t & 1u);
+            g_color(midi ? GC_GOLD : GC_SLATE);
+            g_text(232.0f, y, midi ? "MIDI ONLY" : "SOUND", 9.0f, 1.3f, 0.95f, 2);
+        }
+    }
+}
+
 static void draw_chords_page(void)
 {
-    int sub = subpage[PG_CHORD];
-    draw_topbar(O_TRK[st.track], sub ? "CHORD PLAY" : "CHORD PADS", sub ? "2/2" : "1/2");
-    if (sub) draw_chord_play();
+    static const char *const TITLE[3] = {"CHORD PADS", "CHORD LOOP", "CHORD PLAY"}, *const POS[3] = {"1/3", "2/3", "3/3"};
+    int sub = subpage[PG_CHORD] < 3 ? subpage[PG_CHORD] : 0;
+    draw_topbar(O_TRK[st.track], TITLE[sub], POS[sub]);
+    if (sub == 2) { draw_chord_play(); draw_loop_tracks(); }
+    else if (sub == 1) draw_chord_loop();
     else draw_chord_pads();
     draw_bottom_cols(PG_CHORD, 182.0f);
 }

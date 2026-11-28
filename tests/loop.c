@@ -9,6 +9,8 @@
  *                a pitch the loop holds; nothing of it recorded
  *   midi_only    MIX OUT's MIDI: the keys, the arpeggiator, STEP, the tape and the loop send on such a track and
  *                start no voice, the others sound; the column, the state, HOME's tag, MIDI ONLY: NO USB said once
+ *   loop_page    CHORD LOOP: BAR and CHORD, EDIT + a chord key writes the bar and moves on; PLAY's CHORDS and BASS;
+ *                the cells; TAPE LANE's chord mark; the key line names the chord sounding
  */
 #include <stddef.h>
 #include <stdio.h>
@@ -577,12 +579,90 @@ static void midi_only(void)
     h1_midi_listening(1);
 }
 
+/* ---- CHORD LOOP, PLAY's CHORDS and BASS, the lane's cells, the key line ---- */
+static void hold(int b) { h1_button(b, 1); go(700); h1_button(b, 0); go(60); }
+static int inked(int x, int y, int w, int h)
+{
+    int i, j, n = 0;
+    for (j = y; j < y + h; j++)
+        for (i = x; i < x + w; i++) n += h1_framebuffer()[j * H1_W + i] != 0;
+    return n;
+}
+static void loop_page(void)
+{
+    int hud, i, lit = 1;
+    uint32_t a;
+    fresh();
+    hold(H1_BTN_ARP);
+    CHECK(h1_page() == PG_CHORD, "ARP held: CHORDS");
+    h1_encoder(H1_ENC_SELECT, 1); go(60);
+    CHECK(col_is(H1_ENC_SELECT, "SUBPAGE", "2 LOOP") && col_is(H1_ENC_K1, "BAR", "1") && col_is(H1_ENC_K2, "CHORD", "-"),
+          "CHORD LOOP: BAR 1, CHORD -");
+    h1_encoder(H1_ENC_K2, 3); go(60);
+    CHECK(col_is(H1_ENC_K2, "CHORD", "PAD 3") && eng_lane_get(0, 3) == 2, "K2: PAD 3 on bar 1");
+    h1_encoder(H1_ENC_K2, 9); go(60);
+    CHECK(col_is(H1_ENC_K2, "CHORD", "REST") && eng_lane_get(0, 3) == 8, "and REST past PAD 8");
+    h1_encoder(H1_ENC_K2, -6); go(60);
+    CHECK(eng_lane_get(0, 3) == 2, "back to PAD 3");
+    h1_encoder(H1_ENC_K1, 1); go(60);
+    CHECK(col_is(H1_ENC_K1, "BAR", "2") && col_is(H1_ENC_K2, "CHORD", "-"), "BAR 2: none yet");
+
+    hud = st.hud; nmo = 0;
+    h1_button(H1_BTN_EDIT, 1); go(30);
+    h1_key(4, 1); go(100);
+    CHECK(eng_lane_get(1, 3) == 2 && col_is(H1_ENC_K1, "BAR", "3") && mo_n(0x90, -1) >= 3,
+          "EDIT + key 4 (pad 3): bar 2 gets PAD 3, BAR moves on to 3, and the pad sounds");
+    h1_key(4, 0); go(100);
+    h1_button(H1_BTN_EDIT, 0); go(100);
+    CHECK(exact() && st.hud == hud && h1_volume_ring() == 0, "it ends, and EDIT let go does nothing else");
+    h1_button(H1_BTN_EDIT, 1); go(30);
+    h1_key(0, 1); go(60); h1_key(0, 0); go(60);
+    h1_key(2, 1); go(60); h1_key(2, 0); go(60);
+    h1_button(H1_BTN_EDIT, 0); go(60);
+    CHECK(eng_lane_get(2, 3) == 0 && eng_lane_get(3, 3) == 1 && col_is(H1_ENC_K1, "BAR", "1"),
+          "PAD 1 on bar 3, PAD 2 on bar 4, and round to bar 1");
+    for (i = 0; i < 4; i++) lit &= inked(6 + i * 58, 50, 50, 54) > 60;
+    CHECK(lit, "four cells with their chords");
+    a = drawn(122, 50, 50, 54);
+    lane(2, 3, 3); go(100);
+    CHECK(drawn(122, 50, 50, 54) != a, "bar 3 from PAD 1 to PAD 4 (C MAJ to F MAJ): its cell's root redrawn");
+    CHECK(inked(6, 112, 230, 54) < 400, "four bars: one row");
+
+    h1_encoder(H1_ENC_SELECT, 1); go(60);
+    CHECK(col_is(H1_ENC_SELECT, "SUBPAGE", "3 PLAY") && col_is(H1_ENC_K1, "VOICING", 0) && col_is(H1_ENC_K2, "STRUM", 0) &&
+          col_is(H1_ENC_K3, "CHORDS", "T1") && col_is(H1_ENC_K4, "BASS", "T2"), "PLAY: VOICING, STRUM, CHORDS T1, BASS T2");
+    h1_encoder(H1_ENC_K3, -1); go(60);
+    CHECK(col_is(H1_ENC_K3, "CHORDS", "OFF") && st.spare[1] == 4, "K3 down: CHORDS OFF");
+    h1_encoder(H1_ENC_K3, 3); go(60);
+    CHECK(col_is(H1_ENC_K3, "CHORDS", "T3") && eng_loop_track(0) == 2, "and T3");
+    h1_encoder(H1_ENC_K4, 2); go(60);
+    CHECK(col_is(H1_ENC_K4, "BASS", "T4") && eng_loop_track(1) == 3, "BASS T4");
+    h1_encoder(H1_ENC_K4, 1); go(60);
+    CHECK(col_is(H1_ENC_K4, "BASS", "T4"), "T4 is the last");
+    h1_encoder(H1_ENC_K4, -4); go(60);
+    CHECK(col_is(H1_ENC_K4, "BASS", "OFF") && eng_loop_track(1) == -1, "BASS OFF");
+    h1_encoder(H1_ENC_SELECT, 1); go(60);
+    CHECK(col_is(H1_ENC_SELECT, "SUBPAGE", "1 PADS"), "and round to PADS");
+
+    tap(H1_BTN_SEQ); h1_encoder(H1_ENC_SELECT, 1); go(60); h1_encoder(H1_ENC_SELECT, 1); go(200);
+    CHECK(col_is(H1_ENC_SELECT, "SUBPAGE", "3 LANE"), "TAPE LANE");
+    a = drawn(66, 112, 52, 6);
+    lane(1, 3, NONE); go(200);
+    CHECK(drawn(66, 112, 52, 6) != a, "TAPE LANE: bar 2's PAD 3 marked under its numeral");
+
+    st.spare[1] = 0;
+    tap(H1_BTN_PLAY); go(300);
+    CHECK(!strncmp(ui_lane_head(), "A MIN . ", 8), "the key line names the chord sounding, A MIN, then its numeral");
+    tap(H1_BTN_PLAY);
+}
+
 int main(void)
 {
     empty_tape();
     chord_field();
     loop_plays();
     midi_only();
+    loop_page();
     printf("loop: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
