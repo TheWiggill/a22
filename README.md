@@ -64,10 +64,10 @@ track. FILTER, LOFI and THUMP work on the whole mix.
 The master bus has its own three-band EQ and drive (the MIX page's last subpage).
 
 **PUNCH.** Hold FX and one of the eight white keys from the lowest F to hit the whole mix for as long as the key is
-held: 1 BRAKE, 2 ST 1/8, 3 ST 1/16, 4 ST 1/32 (stutters at TEMPO), 5 LPF and 6 HPF (a sweep over a bar), 7 CRUSH,
-8 GATE (1/16). Other keys play notes, a second punch key replaces the first, and the key keeps its punch after FX is
-let go. A strip at the bottom of the screen shows the eight and lights the one held. FX tapped alone still opens the
-FX page, and EDIT + FX is still the bypass.
+held: 1 BRAKE, 2 ST 1/8, 3 ST 1/16, 4 ST 1/32 (stutters at TEMPO), 5 LPF (bright to dull over a beat, then held),
+6 HPF (thinned from the bottom up over a beat), 7 CRUSH, 8 GATE (1/16). Other keys play notes, a second punch key
+replaces the first, and the key keeps its punch after FX is let go. A strip at the bottom of the screen shows the
+eight and lights the one held. FX tapped alone still opens the FX page, and EDIT + FX is still the bypass.
 
 While the tape records, a punch goes on the track in hand and plays back on the whole mix (not from a muted track).
 CUT, PASTE and clear treat it like a knob move, REV swaps its start and end, and it ends at stop and at the wrap. A

@@ -724,7 +724,7 @@ def manual():
       <table class="chart"><thead><tr><th>Effect</th><th>What it is</th><th>Knobs</th></tr></thead><tbody>{fx}</tbody></table>
       <h3>PUNCH</h3>
       <p>Hold FX and one of the eight white keys from the lowest F to hit the whole mix for as long as the key is held:
-        1 BRAKE, 2 ST 1/8, 3 ST 1/16, 4 ST 1/32 (stutters at TEMPO), 5 LPF and 6 HPF (a sweep over a bar), 7 CRUSH,
+        1 BRAKE, 2 ST 1/8, 3 ST 1/16, 4 ST 1/32 (stutters at TEMPO), 5 LPF and 6 HPF (a sweep over a beat), 7 CRUSH,
         8 GATE (1/16). A second punch key replaces the first, the key keeps its punch after FX is let go, and a strip at the
         bottom of the screen lights the one held. FX tapped alone still opens the FX page.</p>
       <p style="margin-top:12px">While the tape records, a punch goes on the track in hand and plays back on the whole mix. CUT,

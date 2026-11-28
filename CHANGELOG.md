@@ -97,6 +97,11 @@ A22's own history starts here. It is derived from h1 as of its 0.3.0; h1's histo
 - Costs, on top of the stems: the image grows by 7,296 B to 563,536 B of the 581,564 B slot (projects and fm1-base's
   companion with its files); 864 B more SRAM, 9,336 B free (1,144 B past the 8 KB spare the build keeps).
 
+**PUNCH**
+- LPF and HPF sweep over a beat of TEMPO instead of a bar, so they bite as soon as the key is down: at 118 BPM the LPF
+  is at 250 Hz in half a second (it was still above 2 kHz a second in). The README's LPF said it opened from dull; it
+  closes from bright.
+
 ## 0.7.2
 
 Identity `FM-1_4122000702`. Released 2026-11-27. Performance and the newer fm1-base: SHIFT and TANK asleep again, saving
