@@ -29,6 +29,8 @@ adds a RAM buffer.
 | sprint 1, `2030f09` | 570,624 B | **10,940 B** | 9,224 B | **1,032 B** | 6,768 B flash (5 KB), 112 B SRAM (80 B) |
 | sprint 1 shrunk, `49b6cee` | 567,500 B | 14,064 B | 9,224 B | 1,032 B | non-drawing code built for size: 3,124 B back |
 | sprint 2, `b5ba1da` | 569,656 B | **11,908 B** | 9,112 B | **920 B** | 2,156 B flash (2 KB), 112 B SRAM (100 B) |
+| CYCLE's KEYS out, `6f5d34a` | 553,200 B | 28,364 B | 9,112 B | 920 B | 16,456 B back |
+| sprint 3, `cc10079` | 558,944 B | **22,620 B** | 8,920 B | **728 B** | 5,744 B flash (5 KB), 192 B SRAM (160 B) |
 
 ## Rules for every sprint
 
@@ -104,19 +106,23 @@ the spare against 200 B estimated for both. The owner's choice is due before spr
 STEP-S+R, STRING and REED blended). Expected about 28 KB free afterwards, to be read from CI's next build of
 `chords-edit`: the gate is then passed with room for an overrun.
 
+**After sprint 3 (2026-11-28, CI runs 46181015880 and 46181018284): passed.** KEYS out left 28,364 B; sprint 3 took
+5,744 B (15% over), leaving 22,620 B against the 7 KB sprint 4 and the margin ask. SRAM: 728 B over the spare against
+40 B estimated for sprint 4.
+
 ## Sprint 3: the chord loop
 
-- [ ] **First, the empty tape:** a tape with only lane entries has a length, plays, saves and loads.
-- [ ] **CHORD in the lane:** a pad, REST or none per bar, through `lane_set`, `lane_build` and the loader. TAPE LANE's
+- [x] **First, the empty tape:** a tape with only lane entries has a length, plays, saves and loads.
+- [x] **CHORD in the lane:** a pad, REST or none per bar, through `lane_set`, `lane_build` and the loader. TAPE LANE's
       cells show it. A chord in the scale gives the bar its degree unless the bar has a DEG.
-- [ ] **CHORD LOOP** subpage: BAR and CHORD, eight cells with the playhead; EDIT + chord key writes the bar and moves
+- [x] **CHORD LOOP** subpage: BAR and CHORD, eight cells with the playhead; EDIT + chord key writes the bar and moves
       on, and the page says EDIT+KEY: SET BAR.
-- [ ] **Playing it:** at each bar with a CHORD, release and start on the chord track and the bass track; release on
+- [x] **Playing it:** at each bar with a CHORD, release and start on the chord track and the bass track; release on
       stop, the jump back to IN, hold HOME, a swap to STEP, a project load. PLAY's key line shows the chord sounding.
-- [ ] **CHORDS and BASS** tracks on PLAY; a drum track set to either sends MIDI only.
-- [ ] **MIX OUT:** SOUND or MIDI per track, applied to the tape, STEP, the keys, the arpeggiator and the loop. HOME says
+- [x] **CHORDS and BASS** tracks on PLAY; a drum track set to either sends MIDI only.
+- [x] **MIX OUT:** SOUND or MIDI per track, applied to the tape, STEP, the keys, the arpeggiator and the loop. HOME says
       MIDI for such a track, and a key with no computer listening says `MIDI ONLY: NO USB`.
-- [ ] **Tests:** MIDI out checked message by message over a loop with Start and Stop; no note left on after any
+- [x] **Tests:** MIDI out checked message by message over a loop with Start and Stop; no note left on after any
       transport change; no voices used by a MIDI track; REV, 0.5X, 2X; an older tape loads unchanged; a KEY track follows a chord bar, a DEG on the same bar wins, and a
       note recorded over a chord bar plays back as played.
 - [ ] **In a DAW** (the owner): four bars recorded in time from bar 1, chords and bass on their own channels, no stuck

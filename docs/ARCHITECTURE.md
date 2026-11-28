@@ -173,6 +173,17 @@ The flash's data area as A22 uses it:
 | 0xC8000..0xDBFFF | the tape's ring: four slots of 20 KB |
 | 0xDC000, 0xDE000 | the panel's calibration and the loop's old store pair (`APP_STORE_MAP`) |
 
+**The lane** (a key a bar, and the chord loop's chords) lives in the tape's tail: an entry is a `LEV_KEY` event at its
+bar's first tick + `LEV_TAIL`, flagged `LEV_GLOBAL`, with the ROOT in `d1`, SCALE and DEG in `d2`, and the CHORD in
+`part` (1 to 8 a pad, 9 REST, 0 none; the loader of 0.8.0 and before zeroes it, so an older firmware drops the chords
+and keeps the rest). `lane_build` keeps a copy a bar for the UI and the engine. Once a block `loop_tick` holds the
+chord in force at the playhead, the bar that set it, the lane's ROOT there and the CHORDS and BASS tracks against what
+sounds (GLO's ROOT is not: a knob turned is heard at the next chord); on a change the
+old notes end and the new start, as voices with `seq` 2 (no tape or live off ends them) and MIDI on the tracks'
+channels. The notes sent are kept, and their offs are those, whatever changed since; `tape_release_seq` (stop, the
+loop's wrap, a jump) ends them, and so does the tape leaving PLAY by any path. A MIX OUT MIDI track starts no voice in
+`voice_on_ex`, whatever plays it.
+
 The step sequencer is 64 steps of up to eight notes, on a 1/8, 1/16 or 1/32 grid, each note with its
 track and velocity, and is saved with the rest of the state. Riff (64 steps, transposed from the key
 held) and Shake (up to six balls in a spinning cage) are modes of the arpeggiator. `eng_seq_info`
@@ -224,7 +235,9 @@ Any other version or size is refused and the settings start as new; the tape is 
 Two bytes that were spare are used since: `rsv[0]` is the step pattern's key, and `rsv[1]` the chord pads' set.
 Version 6 appends to version 5: `pad[8]` (`ChUser`, ten bytes each: root offset, type, inversion, notes), `pad_mask`
 (bit p: pad p is edited) and 15 spare bytes kept for the chord loop and feel. A version 5 state loads with no pad
-edited; an edited pad out of range is dropped on load.
+edited; an edited pad out of range is dropped on load. Three spare bytes are used since: `spare[0]` MIX OUT (bit t:
+track t sends MIDI only), `spare[1]` the CHORDS track (0 to 3 T1 to T4, 4 OFF) and `spare[2]` the BASS track (0 to 2 T2
+to T4, 3 OFF, 4 T1), so zeros give T1 and T2; out of range they load as 0.
 MODE PADS and VOICING SMOOTH are new values of `chord[0]` and `chord[2]`; older firmware reads them as OFF and
 CLOSE.
 

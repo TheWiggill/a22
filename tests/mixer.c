@@ -111,6 +111,21 @@ int main(void)
               "nonsense where the volume is: the default, not a track gone quiet");
     }
 
+    /* MIX's subpages: VOL, PAN, FX SEND, MASTER, KEY and OUT */
+    {
+        int lo = -1, hi = -1;
+        const char *nm = "", *tx = "";
+        fresh();
+        h1_button(H1_BTN_SEL, 1); go(40, 0); h1_button(H1_BTN_SEL, 0); go(40, 0);
+        h1_control(H1_ENC_SELECT, &lo, &hi, &nm, &tx);
+        CHECK(lo == 0 && hi == 5, "MIX has six subpages");
+        h1_encoder(H1_ENC_SELECT, -1); go(40, 0);
+        h1_control(H1_ENC_SELECT, &lo, &hi, &nm, &tx);
+        CHECK(!strcmp(tx, "6 MIX OUT"), "the sixth is MIX OUT");
+        h1_control(H1_ENC_K1, &lo, &hi, &nm, &tx);
+        CHECK(!strcmp(nm, "T1") && !strcmp(tx, "SOUND") && hi == 1, "T1 SOUND");
+    }
+
     /* what is heard */
     full = note_at(100);
     half = note_at(50);

@@ -347,10 +347,10 @@ int main(void)
         h1_encoder(H1_ENC_K1, -1);
         go(60);
         CHECK(st.chord[0] == CHORD_SCALE && st.chord[1] < 6, "back to SCALE: the type is kept in SCALE's range");
-        h1_encoder(H1_ENC_SELECT, 1);
+        h1_encoder(H1_ENC_SELECT, -1);
         go(60);
         h1_control(H1_ENC_K2, &lo, &hi, &name, &text);
-        CHECK(strcmp(name, "STRUM") == 0 && hi == 100, "the second subpage's K2 is STRUM");
+        CHECK(strcmp(name, "STRUM") == 0 && hi == 100, "PLAY's K2 is STRUM (the last subpage: one turn back)");
     }
 
     /* ---- saved and loaded ---- */

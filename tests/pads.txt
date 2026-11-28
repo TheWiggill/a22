@@ -28,7 +28,7 @@ shot pads.png
 key 0 up
 wait 300
 expect_out USB 80 30 00
-spin SELECT 1
+spin SELECT -1
 wait 600
 said PLAY
 shot chordplay.png

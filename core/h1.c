@@ -415,6 +415,9 @@ SMALL int h1_state_load(const void *blob, uint32_t size)
                     p[n] = 0;
             }
         }
+    st.spare[0] &= 15u;                          /* the chord loop's: MIDI only, a bit a track; CHORDS and BASS */
+    if (st.spare[1] > 4) st.spare[1] = 0;
+    if (st.spare[2] > 4) st.spare[2] = 0;
     eng_init(0);
     ui_init();
     return 0;

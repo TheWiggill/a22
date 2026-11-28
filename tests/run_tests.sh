@@ -37,6 +37,8 @@
 #   lane       the key lane (EV_LANE): entries one a bar, inherited field by field, kept in the tape's tail through a
 #              save, CUT, PASTE and a track's clear, gone with CLEAR ALL; KEY-on tracks follow bar by bar (I-IV-V-vi),
 #              recording over a DEG stores the note down, the live keys and chord SCALE snap to it, STEP ignores it
+#   loop       the chord loop: the lane's CHORD field, played by the tape on the CHORDS and BASS tracks, every off
+#              matched whatever changes; MIDI-only tracks; the CHORD LOOP page
 #   stems      the USB audio input's stems: T1 to T4 each on its own pair, a muted one silent, the mix the same to
 #              the bit with them or without, nothing written while nobody records, and they add up to the mix
 #              (master bus flat), the limiter's gain on them too
@@ -84,6 +86,9 @@ python3 tests/projfiles.py "$out/a22_host"
 "$out/a22_host" tests/lane.txt "$out"
 # CHORD PADS: ARP held opens CHORDS (said), MODE PADS, the set, and a pad's three notes on USB with their off
 "$out/a22_host" tests/pads.txt "$out"
+# CHORD LOOP: EDIT + the chord keys writes four bars (said LOOP), PLAY sends Start, each bar's chord on channel 1 and
+# its bass on 2 with their offs, PLAY again Stop and the last offs
+"$out/a22_host" tests/loop.txt "$out"
 # STEMS: the USB audio input's ten channels, a take on each track then a pass recorded at half MASTER, checked by
 # tools/a22_stems.py: T1 to T4 on 3-4 to 9-10 in turn, fitting the mix but for its master bus, T1 muted silent
 "$out/a22_host" tests/stems.txt "$out"
@@ -133,6 +138,8 @@ $CC -std=c99 $SAN core/*.c tests/punch.c -o build/a22punch -lm
 build/a22punch
 $CC -std=c99 $SAN core/*.c tests/lane.c -o build/a22lane -lm
 build/a22lane
+$CC -std=c99 $SAN core/*.c tests/loop.c -o build/a22loop -lm
+build/a22loop
 $CC -std=c99 $SAN core/*.c tests/overload.c -o build/a22overload -lm
 build/a22overload
 $CC -std=c99 $SAN core/*.c tests/stems.c -o build/a22stems -lm

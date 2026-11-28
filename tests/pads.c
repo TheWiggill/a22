@@ -315,7 +315,9 @@ static void page_controls(void)
     h1_key(0, 1); h1_key(2, 1); go(60); edit_glo(); h1_key(0, 0); h1_key(2, 0); go(200);
     CHECK(st.chord[0] == CHORD_OFF && st.chord_n == 3 && st.chord_mem[1] == 4, "pad keys are not captured");
     turn(H1_ENC_SELECT, 1);
-    CHECK(col(H1_ENC_SELECT, "SUBPAGE", "2 PLAY") && col(H1_ENC_K1, "VOICING", 0) && col(H1_ENC_K3, "", 0), "PLAY");
+    CHECK(col(H1_ENC_SELECT, "SUBPAGE", "2 LOOP") && col(H1_ENC_K1, "BAR", 0), "LOOP second");
+    turn(H1_ENC_SELECT, 1);
+    CHECK(col(H1_ENC_SELECT, "SUBPAGE", "3 PLAY") && col(H1_ENC_K1, "VOICING", 0) && col(H1_ENC_K3, "CHORDS", "T1"), "PLAY third");
     turn(H1_ENC_K1, 9); CHECK(st.chord[2] == VOICE_SMOOTH && col(H1_ENC_K1, "VOICING", "SMOOTH"), "to SMOOTH");
     CHECK(col(H1_ENC_K2, "STRUM", 0), "STRUM");
     tap(H1_BTN_HOME); CHECK(h1_page() == PG_HOME, "HOME leaves");
@@ -357,7 +359,7 @@ static void screen(void)
     CHECK(seen > 5 && dark > 5, "ARP blinks on CHORDS");
     st.fx_on = 0; go(60);
     CHECK(!(h1_button_leds() & (1u << H1_BTN_FX)), "FX bypassed: FX dark on CHORDS");
-    fresh(); pads_on(0); key(0, 60); hold(H1_BTN_ARP); turn(H1_ENC_SELECT, 1); go(600);
+    fresh(); pads_on(0); key(0, 60); hold(H1_BTN_ARP); turn(H1_ENC_SELECT, -1); go(600);
     named = drawn(10, 22, 220, 24);
     CHECK(inked(10, 22, 220, 24) > 100, "PLAY: a name drawn");
     st.rsv[1] = 10; st.keys[0] = 5; go(600);
@@ -468,7 +470,7 @@ static void edited(void)                        /* a pad a player edited plays i
     CHECK(offs_are(E, 3) && matched(), "edited while held: the release ends what the press started");
     clear(); key(0, 60); CHECK(only(C, 3), "bit cleared: the set's chord again");
     fresh(); pads_on(0); st.pad[0] = R; st.pad_mask = 1; key(0, 60);
-    hold(H1_BTN_ARP); turn(H1_ENC_SELECT, 1); go(600);
+    hold(H1_BTN_ARP); turn(H1_ENC_SELECT, -1); go(600);
     CHECK(inked(10, 22, 220, 24) > 100, "CHORD PLAY names a captured pad");
 }
 

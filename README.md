@@ -84,11 +84,11 @@ A page's four columns are the four knobs. SELECT steps through its subpages.
 | Page | Button | Columns |
 |---|---|---|
 | FX | FX | The effect's four knobs |
-| MIX | SEL | Track volume, pan, FX send (one column a track); master LOW, MID, HIGH, DRIVE; KEY: OFF or ON per track (DRUM on a drum track) |
+| MIX | SEL | Track volume, pan, FX send (one column a track); master LOW, MID, HIGH, DRIVE; KEY: OFF or ON per track (DRUM on a drum track); OUT: SOUND or MIDI per track |
 | ENV | ENV | ATTACK, DECAY, SUSTAIN, RELEASE; the mod envelope's DEPTH, DECAY, VEL, PUNCH |
 | LFO | LFO | SHAPE, RATE, DEPTH, TO (pitch, a knob, level or pan) |
 | GLOBAL | GLO | TEMPO, SWING, TUNE, BRIGHT; KEYS: ROOT, SCALE, GLIDE, HOLD |
-| CHORDS | hold ARP | PADS: MODE, SET, and the pad in hand's TYPE and INV (in SCALE and SHAPE: TYPE); PLAY: VOICING, STRUM |
+| CHORDS | hold ARP | PADS: MODE, SET, and the pad in hand's TYPE and INV (in SCALE and SHAPE: TYPE); LOOP: BAR, CHORD; PLAY: VOICING, STRUM, CHORDS, BASS |
 | SEQ | ARP | MODE (OFF, RIFF, SHAKE, UP, DOWN, UP/DOWN, RANDOM, CHORD), RATE, RANGE, GATE. In SHAKE: MODE, GRAV, SPIN, BOUNCE; MODE, CAGE |
 | TAPE | SEQ | TRACK (T1 to T4), BARS (1 to 32), SPEED (0.5X, 1X, 2X, REV), TRICK (BRAKE, stutters); edit: IN BAR, OUT BAR, SNAP, PITCH; LANE: BAR, ROOT, SCALE, DEG |
 
@@ -163,13 +163,14 @@ Modes of the SEQ page (ARP, then ALGORITHM; or hold EDIT and turn ALGORITHM anyw
 
 ## Chords
 
-**Hold ARP** to open CHORDS. SELECT steps between PADS and PLAY.
+**Hold ARP** to open CHORDS. SELECT steps between PADS, LOOP and PLAY.
 
 - **MODE:** OFF; PADS, a chord on each of eight keys; MEMORY, a chord you play in; SCALE, chords from the KEYS page's
   root and scale (with CHROM, the major scale); SHAPE, a fixed chord.
 - **PLAY** subpage: **VOICING:** CLOSE; OPEN (the middle note up an octave); DROP2 (the second from the top down an
   octave); +BASS (the root again an octave below); SMOOTH (the inversion closest to the last chord). **STRUM:** 0
   plays the notes together; up to 60 ms between them, bottom up. The screen shows the last chord on a keyboard.
+  **CHORDS** and **BASS:** where the chord loop plays (below), OFF or T1 to T4.
 
 **PADS.** The eight white keys from the lowest F play eight chords; the other keys play notes. K2 picks the **SET**:
 POP, BALLAD, SOUL, LOFI, JAZZ, CINEMA, HOUSE and DARK, three of each. The screen shows each pad's chord and its
@@ -194,6 +195,24 @@ turns chords off and on.
 
 The tape, the step sequencer, the arpeggiator and MIDI out get the chord's notes, so recordings play back as heard.
 MIDI in is never made into chords. MONO plays the root alone. A chord takes a voice per note, out of eight.
+
+**The chord loop.** A progression of pads that the tape plays, a chord a bar, for a song sketch or to drive a DAW.
+On the **LOOP** subpage, K1 **BAR** picks a bar and K2 **CHORD** sets its pad, REST (silence) or "-" (the chord before
+goes on). Or hold **EDIT and press a chord key**: that pad goes into the bar, plays, and BAR moves to the next (after
+the last, back to bar 1). Eight cells show the bars around the one in hand, each with its chord, the playhead outlined.
+While the tape plays, the chord in force plays on the **CHORDS** track (T1) and its root an octave down on the
+**BASS** track (T2), at velocity 100, each on its track's MIDI channel, in the key of the bar (GLO's, or the lane's).
+PLAY's K3 and K4 move them, or turn them OFF; both on one track share it. A muted track plays none of it, MONO plays
+the root, and a drum engine sends the notes over MIDI only. The loop is never recorded: what you play over it is.
+Every note it starts ends when the tape stops, jumps or changes, so a DAW keeps none hanging. The tape page's header
+names the chord sounding, TAPE LANE marks each chord bar (P3), and a chord whose root is in the scale gives its bar
+the degree KEY tracks follow, unless the bar has a DEG. STEP ignores the loop. Older firmware loads the tape without
+its chords.
+
+**MIX OUT.** On MIX, SELECT to OUT and turn a track to **MIDI**: it sends everything it plays (keys, arpeggiator,
+STEP, the tape, the chord loop) and makes no sound, and takes no voices. Mute stops STEP's, the tape's and the loop's
+notes on MIDI too; keys and the arpeggiator played on a muted track still go out. HOME's top bar says
+MIDI in gold for such a track, and a key played on it with no computer listening on USB says `MIDI ONLY: NO USB`.
 
 ## Hotkeys
 

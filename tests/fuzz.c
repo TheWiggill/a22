@@ -9,6 +9,8 @@
  *
  *   1. state: saved states that pass the magic and version check but hold any bytes at all (version 5,
  *      and version 4, which is read a table at a time), handed over from an odd address, then played. Whatever a store gives back, h1 has to start.
+ *      Its loops carry lane entries with any CHORD, so the chord loop plays (on any CHORDS and BASS tracks, some MIDI
+ *      only) while the panel is turned.
  *   2. panel: every key, button (taps and holds), encoder and MIDI byte in any order and at any
  *      pace, on every instrument and page, with the sound rendered and every frame drawn.
  *   2b. long notes: every algorithm of every instrument with the knobs at their ends and a chord held
@@ -361,6 +363,8 @@ static void part_state(int rounds)
             for (k = 0; k < NTRACK; k++)
                 odd[1 + offsetof(H1State, trk) + (size_t)k * sizeof(Track) + offsetof(Track, rsv)] =
                     below(2) ? (uint8_t)below(2) : (uint8_t)rnd();
+            for (k = 0; k < 3; k++)                          /* the chord loop's: MIDI only, CHORDS, BASS (clamped) */
+                odd[1 + offsetof(H1State, spare) + (size_t)k] = below(3) ? (uint8_t)below(k ? 5 : 16) : (uint8_t)rnd();
         }
         if (n % 11 == 6 && n % 5 != 4) {                     /* a version 5 state (0.5.0 to 0.8.0): its 2888 bytes */
             odd[1 + 4] = 5;
@@ -418,6 +422,8 @@ static void part_state(int rounds)
                         lp[3 + 12u + j * 8u + 2u] = (uint8_t)(below(4) ? (below(6) ? below(12) : 127) : below(256));   /* d1: the ROOT */
                         lp[3 + 12u + j * 8u + 3u] = (uint8_t)(4u | (below(2) ? 0x10u : 0u) | (below(8) == 0 ? 0x80u : 0u));
                         lp[3 + 12u + j * 8u + 6u] = (uint8_t)(below(4) ? ((below(8) ? below(8) : 15) | (below(8) ? below(7) : 7) << 4) : below(256));   /* d2 */
+                        lp[3 + 12u + j * 8u + 5u] = (uint8_t)(below(4) ? below(10) : below(256));   /* part: the CHORD (1-8 a pad,
+                                                                                                    * 9 REST, 0 none), or junk */
                     }
             if (below(8) == 0)
                 lp[3 + (uint32_t)below((int)ln)] ^= (uint8_t)(1u << below(8));

@@ -9,6 +9,7 @@
  *   version 6   edited pads saved and loaded again, to the byte, from an odd address
  *   refused     a wrong size for its version, another version, another magic, a few bytes: nothing changes
  *   pad clamps  a pad record out of range is dropped, the good one beside it kept
+ *   spare clamps the chord loop's bytes (MIDI only, CHORDS and BASS tracks) out of range load in range
  *   new slots   an engine or effect past what a state was saved with (ninst, nfx) comes up as new, the
  *               ones before it as saved: so adding an engine or effect needs no new version. Also a version 5
  *               state from before SKINS (13 engines, its slot empty) brings SKINS up as new, CYCLE as saved;
@@ -182,6 +183,20 @@ static void pad_clamps(void)
     }
 }
 
+static void spare_clamps(void)
+{
+    uint8_t *s = buf + offsetof(H1State, spare);
+    memcpy(buf, cur, sizeof(H1State));
+    s[0] = 0xF5; s[1] = 5; s[2] = 200;
+    h1_init(44100);
+    CHECK(h1_state_load(buf, sizeof(H1State)) == 0 && st.spare[0] == 5 && st.spare[1] == 0 && st.spare[2] == 0,
+          "the chord loop's bytes out of range: MIDI only on the four tracks alone, CHORDS on T1, BASS on T2");
+    s[0] = 0x0A; s[1] = 4; s[2] = 3;
+    h1_init(44100);
+    CHECK(h1_state_load(buf, sizeof(H1State)) == 0 && st.spare[0] == 0x0A && st.spare[1] == 4 && st.spare[2] == 3,
+          "in range: kept");
+}
+
 static void new_slots(void)
 {
     int i, k, kept = 1, fresh;
@@ -283,6 +298,7 @@ int main(void)
     version6();
     refused();
     pad_clamps();
+    spare_clamps();
     new_slots();
     project();
     printf("state: %d checks, %d failed\n", checks, fails);
