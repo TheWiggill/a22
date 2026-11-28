@@ -171,7 +171,7 @@ typedef struct H1State {
     uint8_t step_vel[NSTEP][NSNOTE];
     ChUser pad[8];               /* the chord pads a player edited: pad[p] in force when pad_mask's bit p is set */
     uint8_t pad_mask;
-    uint8_t spare[15];           /* 0: kept for the chord loop's tracks, MIDI only, STYLE, HUMAN and SUGGEST */
+    uint8_t spare[15];           /* 0 MIDI only, 1 CHORDS, 2 BASS, 3 STYLE, 4 HUMAN, 5 SUGGEST; 6.. free */
 } H1State;
 
 #define KNOBS(inst, algo) (st.knob[(uint32_t)(inst) < NSLOT ? (uint32_t)(inst) : 0u][(uint32_t)(algo) < NALGO ? (uint32_t)(algo) : 0u])

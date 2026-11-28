@@ -39,6 +39,7 @@
 #              recording over a DEG stores the note down, the live keys and chord SCALE snap to it, STEP ignores it
 #   loop       the chord loop: the lane's CHORD field, played by the tape on the CHORDS and BASS tracks, every off
 #              matched whatever changes; MIDI-only tracks; the CHORD LOOP page
+#   feel       the chord loop's STYLE and HUMAN, pads' HUMAN, SUGGEST, the FEEL subpage
 #   stems      the USB audio input's stems: T1 to T4 each on its own pair, a muted one silent, the mix the same to
 #              the bit with them or without, nothing written while nobody records, and they add up to the mix
 #              (master bus flat), the limiter's gain on them too
@@ -140,6 +141,8 @@ $CC -std=c99 $SAN core/*.c tests/lane.c -o build/a22lane -lm
 build/a22lane
 $CC -std=c99 $SAN core/*.c tests/loop.c -o build/a22loop -lm
 build/a22loop
+$CC -std=c99 $SAN core/*.c tests/feel.c -o build/a22feel -lm
+build/a22feel
 $CC -std=c99 $SAN core/*.c tests/overload.c -o build/a22overload -lm
 build/a22overload
 $CC -std=c99 $SAN core/*.c tests/stems.c -o build/a22stems -lm

@@ -359,7 +359,7 @@ static void screen(void)
     CHECK(seen > 5 && dark > 5, "ARP blinks on CHORDS");
     st.fx_on = 0; go(60);
     CHECK(!(h1_button_leds() & (1u << H1_BTN_FX)), "FX bypassed: FX dark on CHORDS");
-    fresh(); pads_on(0); key(0, 60); hold(H1_BTN_ARP); turn(H1_ENC_SELECT, -1); go(600);
+    fresh(); pads_on(0); key(0, 60); hold(H1_BTN_ARP); turn(H1_ENC_SELECT, -1); turn(H1_ENC_SELECT, -1); go(600);
     named = drawn(10, 22, 220, 24);
     CHECK(inked(10, 22, 220, 24) > 100, "PLAY: a name drawn");
     st.rsv[1] = 10; st.keys[0] = 5; go(600);
@@ -470,7 +470,7 @@ static void edited(void)                        /* a pad a player edited plays i
     CHECK(offs_are(E, 3) && matched(), "edited while held: the release ends what the press started");
     clear(); key(0, 60); CHECK(only(C, 3), "bit cleared: the set's chord again");
     fresh(); pads_on(0); st.pad[0] = R; st.pad_mask = 1; key(0, 60);
-    hold(H1_BTN_ARP); turn(H1_ENC_SELECT, -1); go(600);
+    hold(H1_BTN_ARP); turn(H1_ENC_SELECT, -1); turn(H1_ENC_SELECT, -1); go(600);
     CHECK(inked(10, 22, 220, 24) > 100, "CHORD PLAY names a captured pad");
 }
 

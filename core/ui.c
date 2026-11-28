@@ -54,7 +54,8 @@ static const char *const O_VOICING[] = {"CLOSE", "OPEN", "DROP2", "+BASS", "SMOO
 static const char *const O_LCHORD[]  = {"-", "PAD 1", "PAD 2", "PAD 3", "PAD 4", "PAD 5", "PAD 6", "PAD 7", "PAD 8",
                                         "REST"};                 /* CHORD LOOP's CHORD: none, a pad, REST */
 static const char *const O_LTRK[]    = {"OFF", "T1", "T2", "T3", "T4"};      /* PLAY's CHORDS and BASS */
-static const char *const CHORD_SUBT[3] = {"PADS", "LOOP", "PLAY"};
+static const char *const O_STYLE[]   = {"BLOCK", "PULSE", "UP", "OFFBEAT"};  /* FEEL's STYLE */
+static const char *const CHORD_SUBT[4] = {"PADS", "LOOP", "PLAY", "FEEL"};
 /* CHORDS' MODE as the knob steps through it, and each step's stored value (PADS is stored last, so older
  * firmware reads it as OFF) */
 static const char *const O_CHKNOB[]  = {"OFF", "PADS", "MEMORY", "SCALE", "SHAPE"};
@@ -134,7 +135,7 @@ static int page_nsub(int pg)
     case PG_MIX: return 6;   /* 0 VOL, 1 PAN, 2 FX SEND, 3 MASTER EQ/DRIVE, 4 KEY, 5 OUT */
     case PG_ENV: return 2;   /* 0 AMP ADSR, 1 MOD ENV */
     case PG_GLO: return 2;   /* 0 GLOBAL, 1 KEYS */
-    case PG_CHORD: return 3; /* 0 PADS, 1 LOOP, 2 PLAY */
+    case PG_CHORD: return 4; /* 0 PADS, 1 LOOP, 2 PLAY, 3 FEEL */
     case PG_SEQ: return st.seq[0] == SEQ_TAPE ? 3 : 2;   /* 0 TAPE DECK, 1 TAPE EDIT, 2 LANE (or STEP) */
     default:     return 1;
     }
@@ -226,6 +227,12 @@ const ParamDef *page_param(int pg, int i)
             dyn_p.name = "STRUM"; dyn_p.max = 100;
         } else if (sub == 2) {                   /* where the chord loop goes: OFF, T1..T4 */
             dyn_p.name = i == 2 ? "CHORDS" : "BASS"; dyn_p.kind = PK_ENUM; dyn_p.max = 4; dyn_p.opts = O_LTRK;
+        } else if (sub == 3 && i == 0) {         /* FEEL: STYLE, HUMAN, SUGGEST */
+            dyn_p.name = "STYLE"; dyn_p.kind = PK_ENUM; dyn_p.max = 3; dyn_p.opts = O_STYLE;
+        } else if (sub == 3 && i == 1) {
+            dyn_p.name = "HUMAN"; dyn_p.max = 100;
+        } else if (sub == 3 && i == 2) {
+            dyn_p.name = "SUGGEST"; dyn_p.kind = PK_ENUM; dyn_p.max = 1; dyn_p.opts = O_ONOFF;
         }
         return &dyn_p;
     }
@@ -315,6 +322,7 @@ uint8_t *page_value(int pg, int i)
             knob = (uint8_t)(eng_loop_track(i - 2) + 1);
             return &knob;
         }
+        if (sub == 3 && i < 3) return &st.spare[3 + i];   /* STYLE, HUMAN, SUGGEST */
         empty = 0;
         return &empty;
     }
@@ -1506,7 +1514,7 @@ SMALL int h1_control(int enc, int *lo, int *hi, const char **name, const char **
             d = put_i(d, v + 1);
             if (page == PG_MIX && v < 6) put_s(put_s(d, " "), MIX_SUBT[v]);
             if (page == PG_SEQ && v == 2 && st.seq[0] == SEQ_TAPE) put_s(put_s(d, " "), "LANE");
-            if (page == PG_CHORD && v < 3) put_s(put_s(d, " "), CHORD_SUBT[v]);
+            if (page == PG_CHORD && v < 4) put_s(put_s(d, " "), CHORD_SUBT[v]);
         }
         break;
     default: {
@@ -2501,12 +2509,42 @@ static void draw_loop_tracks(void)               /* PLAY: where the chord loop's
     }
 }
 
+/* FEEL: a bar of the loop in its STYLE, an eighth a cell, the chord's row above the bass's, and what HUMAN does */
+static void draw_chord_feel(void)
+{
+    static const char *const ROW[2] = {"CHORDS", "BASS"};
+    int style = st.spare[3] & 3, n = seq_bar_ticks() / 48, k, c;
+    f32 w = 224.0f / (f32)n;
+    char s[24];
+    for (k = 0; k < 2; k++) {
+        f32 y = k ? 106.0f : 58.0f, h = k ? 18.0f : 30.0f;
+        g_color(GC_SLATE);
+        g_text(8.0f, y - 10.0f, ROW[k], 7.0f, 1.2f, 0.85f, 0);
+        for (c = 0; c < n; c++) g_box(8.0f + (f32)c * w, y, w, h, 1.0f, 0.3f);
+        g_color(k ? GC_GREEN : GC_BLUE);
+        if (style == 0 || (style == 2 && k)) g_rect(8.0f, y, 224.0f, h, 0.8f);   /* held the bar */
+        else if (style == 2)                     /* UP: three notes, a sixteenth apart, then held */
+            for (c = 0; c < 3; c++)
+                g_rect(8.0f + (f32)(c + 1) * w * 0.5f, y + h - (f32)(c + 1) * h / 3.0f, 224.0f - (f32)(c + 1) * w * 0.5f,
+                       h / 3.0f - 1.0f, 0.8f);
+        else
+            for (c = style == 3; c < n; c += style == 3 ? 2 : 1)   /* PULSE: every eighth; OFFBEAT: the "and"s */
+                g_rect(8.0f + (f32)c * w + 1.5f, y, w - 3.0f, h, 0.8f);
+    }
+    put_s(put_i(put_s(s, "HUMAN "), st.spare[4]), st.spare[4] ? ": LATE, SOFT" : ": ON THE GRID");
+    g_color(st.spare[4] ? GC_WHITE : GC_SLATE);
+    fit_text(120.0f, 142.0f, s, 9.0f, 224.0f, 0.95f);
+    g_color(GC_WHITE);
+}
+
 static void draw_chords_page(void)
 {
-    static const char *const TITLE[3] = {"CHORD PADS", "CHORD LOOP", "CHORD PLAY"}, *const POS[3] = {"1/3", "2/3", "3/3"};
-    int sub = subpage[PG_CHORD] < 3 ? subpage[PG_CHORD] : 0;
+    static const char *const TITLE[4] = {"CHORD PADS", "CHORD LOOP", "CHORD PLAY", "CHORD FEEL"},
+                             *const POS[4] = {"1/4", "2/4", "3/4", "4/4"};
+    int sub = subpage[PG_CHORD] < 4 ? subpage[PG_CHORD] : 0;
     draw_topbar(O_TRK[st.track], TITLE[sub], POS[sub]);
-    if (sub == 2) { draw_chord_play(); draw_loop_tracks(); }
+    if (sub == 3) draw_chord_feel();
+    else if (sub == 2) { draw_chord_play(); draw_loop_tracks(); }
     else if (sub == 1) draw_chord_loop();
     else draw_chord_pads();
     draw_bottom_cols(PG_CHORD, 182.0f);
