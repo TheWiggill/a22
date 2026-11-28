@@ -144,11 +144,12 @@ EFFECTS = [("PLATE", "plate reverb", "MIX, DECAY, DAMP, MOD"), ("DELAY", "tape p
 
 PAGES = [("FX", "FX", "the effect's four knobs"),
          ("MIX", "SEL", "volume, pan and FX send per track; the master's LOW, MID, HIGH and DRIVE; "
-                        "KEY: OFF or ON per track (DRUM on a drum track)"),
+                        "KEY: OFF or ON per track (DRUM on a drum track); OUT: SOUND or MIDI per track"),
          ("ENV", "ENV", "ATTACK, DECAY, SUSTAIN, RELEASE; the mod envelope's DEPTH, DECAY, VEL, PUNCH"),
          ("LFO", "LFO", "SHAPE, RATE, DEPTH, TO (pitch, a knob, level or pan)"),
          ("GLOBAL", "GLO", "TEMPO, SWING, TUNE, BRIGHT; KEYS: ROOT, SCALE, GLIDE, HOLD"),
-         ("CHORDS", "hold ARP", "PADS: MODE, SET, and the pad in hand's TYPE and INV (in SCALE and SHAPE: TYPE); PLAY: VOICING, STRUM"),
+         ("CHORDS", "hold ARP", "PADS: MODE, SET, and the pad in hand's TYPE and INV (in SCALE and SHAPE: TYPE); "
+                                "LOOP: BAR, CHORD; PLAY: VOICING, STRUM, CHORDS, BASS"),
          ("SEQ", "ARP", "MODE (OFF, RIFF, SHAKE, UP, DOWN, UP/DOWN, RANDOM, CHORD), RATE, RANGE, GATE. "
                          "In SHAKE: MODE, GRAV, SPIN, BOUNCE; MODE, CAGE"),
          ("TAPE", "SEQ", "TRACK, BARS (1 to 32), SPEED (0.5X, 1X, 2X, REV), TRICK; edit: IN BAR, OUT BAR, SNAP, PITCH; "
@@ -702,7 +703,13 @@ def manual():
             become its chord; edited pads are saved, with projects too. VOICING SMOOTH keeps each chord close to the
             last. MEMORY: hold a chord and press EDIT + GLO, and
             each key then plays that shape from itself. SCALE builds chords from the KEYS page's scale, SHAPE plays a fixed
-            one.</p></div>
+            one.</p>
+          <p>The chord loop: on CHORDS' LOOP subpage, K1 BAR and K2 CHORD give each bar a pad, REST or none, or hold EDIT and
+            press a chord key to write that pad into the bar and move on. While the tape plays, the chords play on the
+            CHORDS track (T1) and their roots an octave down on the BASS track (T2), each on its own MIDI channel for a
+            DAW; PLAY's CHORDS and BASS move them or turn them off. The loop is never recorded, and every note it starts
+            ends when the tape stops or jumps. On MIX, OUT turns a track to MIDI: it sends what it plays and stays
+            silent, and HOME says MIDI.</p></div>
       </div>
     </section>
 

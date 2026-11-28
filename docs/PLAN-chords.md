@@ -106,17 +106,17 @@ STEP-S+R, STRING and REED blended). Expected about 28 KB free afterwards, to be 
 
 ## Sprint 3: the chord loop
 
-- [ ] **First, the empty tape:** a tape with only lane entries has a length, plays, saves and loads.
-- [ ] **CHORD in the lane:** a pad, REST or none per bar, through `lane_set`, `lane_build` and the loader. TAPE LANE's
+- [x] **First, the empty tape:** a tape with only lane entries has a length, plays, saves and loads.
+- [x] **CHORD in the lane:** a pad, REST or none per bar, through `lane_set`, `lane_build` and the loader. TAPE LANE's
       cells show it. A chord in the scale gives the bar its degree unless the bar has a DEG.
-- [ ] **CHORD LOOP** subpage: BAR and CHORD, eight cells with the playhead; EDIT + chord key writes the bar and moves
+- [x] **CHORD LOOP** subpage: BAR and CHORD, eight cells with the playhead; EDIT + chord key writes the bar and moves
       on, and the page says EDIT+KEY: SET BAR.
-- [ ] **Playing it:** at each bar with a CHORD, release and start on the chord track and the bass track; release on
+- [x] **Playing it:** at each bar with a CHORD, release and start on the chord track and the bass track; release on
       stop, the jump back to IN, hold HOME, a swap to STEP, a project load. PLAY's key line shows the chord sounding.
-- [ ] **CHORDS and BASS** tracks on PLAY; a drum track set to either sends MIDI only.
-- [ ] **MIX OUT:** SOUND or MIDI per track, applied to the tape, STEP, the keys, the arpeggiator and the loop. HOME says
+- [x] **CHORDS and BASS** tracks on PLAY; a drum track set to either sends MIDI only.
+- [x] **MIX OUT:** SOUND or MIDI per track, applied to the tape, STEP, the keys, the arpeggiator and the loop. HOME says
       MIDI for such a track, and a key with no computer listening says `MIDI ONLY: NO USB`.
-- [ ] **Tests:** MIDI out checked message by message over a loop with Start and Stop; no note left on after any
+- [x] **Tests:** MIDI out checked message by message over a loop with Start and Stop; no note left on after any
       transport change; no voices used by a MIDI track; REV, 0.5X, 2X; an older tape loads unchanged; a KEY track follows a chord bar, a DEG on the same bar wins, and a
       note recorded over a chord bar plays back as played.
 - [ ] **In a DAW** (the owner): four bars recorded in time from bar 1, chords and bass on their own channels, no stuck
