@@ -2180,7 +2180,14 @@ static SMALL void loop_add(int t, int note, uint32_t due, int vel)   /* on the s
     if (due == blkno) loop_send(loop_nn);
     loop_nn++;
 }
-static SMALL void loop_strike(int pad, int bar, int ct, int bt)
+static SMALL int loop_name(int pad, int bar)     /* what loop_show says of PAD on BAR */
+{
+    ChUser u;
+    eng_pad_get(pad, &u);
+    return ch_base(u.off, key_root(eng_key_at(bar)), 0) % 12 + 16 * u.type;
+}
+/* SIX, the sixteenth in blocks, rolls the chord up after the bass (UP); 0 strikes it all at once */
+static SMALL void loop_strike(int pad, int bar, int ct, int bt, uint32_t six)
 {
     int nt[CHORD_MAX + 1], i, n, root = key_root(eng_key_at(bar)), base, ctr = ch_ctr, last_n = ch_last_n,
         last_pad = ch_last_pad;
@@ -2188,9 +2195,10 @@ static SMALL void loop_strike(int pad, int bar, int ct, int bt)
     ChUser u;
     eng_pad_get(pad, &u);
     base = ch_base(u.off, root, st.octave);
+    if (six && bt >= 0) loop_add(bt, base - 12, blkno, 100);   /* (UP: the bass first, even on the chord's track) */
     if (ct >= 0) {
         if (insts[PART_INST(loop_part(ct))]->mono)
-            loop_add(ct, base, blkno, 100);
+            loop_add(ct, base, blkno + six, 100);
         else {                                   /* (chord_voice keeps what the keys played, for the screen: kept) */
             for (i = 0; i < CHORD_MAX; i++) last[i] = ch_last[i];
             ch_ctr = loop_ctr;
@@ -2200,15 +2208,20 @@ static SMALL void loop_strike(int pad, int bar, int ct, int bt)
             for (i = 0; i < CHORD_MAX; i++) ch_last[i] = last[i];
             ch_last_n = last_n;
             ch_last_pad = last_pad;
-            for (i = 0; i < n; i++) loop_add(ct, out[i], blkno, 100);
+            for (i = 0; i < n; i++) loop_add(ct, out[i], blkno + six * (uint32_t)(six ? i + 1 : 0), 100);
         }
     }
-    if (bt >= 0) loop_add(bt, base - 12, blkno, 100);
-    loop_show = ch_base(u.off, root, 0) % 12 + 16 * u.type;
+    if (!six && bt >= 0) loop_add(bt, base - 12, blkno, 100);
+    loop_show = loop_name(pad, bar);
 }
-static void loop_tick(void)
+/* STYLE (spare[3]): BLOCK holds the chord the bar; PULSE and OFFBEAT add the eighth the playhead is in to what is
+ * compared, so each eighth ends it and strikes it again, OFFBEAT only between the beats (the 2nd, 4th... eighth of
+ * the bar, the chord named through the silent ones); UP rolls it up a sixteenth at TEMPO a note (DTICKS: this block's
+ * clock ticks). */
+static void loop_tick(f32 dticks)
 {
-    int s = loop_state, bar, from, c, ct, bt, i;
+    int s = loop_state, style = st.spare[3] & 3, bar, from, c, ct, bt, e = -1, i;
+    uint32_t six = 0;
     int32_t sig;
     if (st.seq[0] != SEQ_TAPE || (s != LOOP_PLAY && s != LOOP_DUB && s != LOOP_REC)) {
         if (loop_sig >= 0) loop_release();
@@ -2218,11 +2231,16 @@ static void loop_tick(void)
     c = eng_chord_at(bar, &from);
     ct = eng_loop_track(0);
     bt = eng_loop_track(1);
-    sig = (c + 1) | (from + 1) << 4 | (ct + 1) << 10 | (bt + 1) << 13 | (lane_rs[bar] & 15) << 16;
+    if (style == 1 || style == 3) e = ((int)loop_pos % seq_bar_ticks()) / 48;
+    else if (style == 2 && dticks > 0.0f && !(six = (uint32_t)(24.0f / dticks + 0.5f))) six = 1;
+    sig = (c + 1) | (from + 1) << 4 | (ct + 1) << 10 | (bt + 1) << 13 | (lane_rs[bar] & 15) << 16 | (e + 1) << 20;
     if (sig != loop_sig) {
         loop_offs();
         loop_sig = sig;
-        if (c >= 0 && c < 8) loop_strike(c, bar, ct, bt);   /* (8: REST) */
+        if (c >= 0 && c < 8) {                   /* (8: REST) */
+            if (style == 3 && !(e & 1)) loop_show = loop_name(c, bar);
+            else loop_strike(c, bar, ct, bt, six);
+        }
     }
     for (i = 0; i < loop_nn; i++)
         if (!(loop_sent >> i & 1u) && (int32_t)(blkno - loop_due[i]) >= 0) loop_send(i);
@@ -2811,7 +2829,7 @@ static void block(f32 *L, f32 *R)
 
     if (st.seq[0] == SEQ_STEP) step_tick(dticks);
     else tape_tick(dticks);
-    loop_tick();
+    loop_tick(dticks);
     free_tick(dticks);
     arp_tick(&st.ip[cur_i], dticks, dt);
     clock_tick(dticks);

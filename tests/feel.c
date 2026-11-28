@@ -3,6 +3,8 @@
  *
  *   feel_page    FEEL: STYLE, HUMAN and SUGGEST, kept in the saved state's spare bytes; its body drawn by the style
  *   golden       STYLE BLOCK at HUMAN 0 sends sprint 3's MIDI out, to the byte and the millisecond
+ *   styles       PULSE strikes every eighth, UP rolls the chord up after the bass, OFFBEAT plays between the beats
+ *                (7/8 too); in every style each off before the next on of its pitch, and every tape change ends it all
  */
 #include "loop_harness.h"
 
@@ -58,10 +60,102 @@ static void golden(void)
     CHECK(golden_ok(), "STYLE BLOCK, HUMAN 0: sprint 3's MIDI out to the byte");
 }
 
+/* ---- STYLE: at 240 BPM a bar is 1,000 ms, an eighth 125, a sixteenth 62. The times here are the frames' (17 ms a
+ * step, after MIDI out's queue), so they are checked within 30 ms; the tape's first eighth runs a little long. ---- */
+static int near(int t, int want) { return t >= want - 30 && t <= want + 30; }
+static int restruck_clean(void)                  /* no note goes on where it is already on */
+{
+    static int open[16][128];
+    int i;
+    memset(open, 0, sizeof open);
+    for (i = 0; i < nmo; i++) {
+        int t = mo[i][0] & 0xF0, ch = mo[i][0] & 15, n = mo[i][1] & 127;
+        if (t == 0x90 && mo[i][2]) {
+            if (open[ch][n]++) { printf("  channel %d note %d on twice\n", ch + 1, n); return 0; }
+        } else if (t == 0x80 || t == 0x90) open[ch][n]--;
+    }
+    return 1;
+}
+static void styles(void)
+{
+    static const char *const STY[4] = {"BLOCK", "PULSE", "UP", "OFFBEAT"};
+    static uint8_t sb[4096], lb[256];
+    uint32_t sn, ln;
+    const void *p;
+    int k, ok, t0, s, i;
+
+    chords4(); st.spare[3] = 1;                  /* PULSE */
+    tap(H1_BTN_PLAY); go(1900); tap(H1_BTN_PLAY);
+    for (ok = 1, k = 1; k < 7; k++) ok &= near(on_ms(1, 48, k + 1) - on_ms(1, 48, k), 122);
+    CHECK(mo_n(0x90, 48) == 8 && mo_n(0x91, 36) == 8 && ok, "PULSE: bar 1's chord and bass eight times, an eighth apart");
+    CHECK(restruck_clean() && exact(), "PULSE: each off before its next on");
+
+    chords4(); st.spare[3] = 2;                  /* UP */
+    tap(H1_BTN_PLAY); go(900);
+    t0 = on_ms(2, 36, 0);
+    CHECK(t0 >= 0 && near(on_ms(1, 48, 0) - t0, 61) && near(on_ms(1, 52, 0) - on_ms(1, 48, 0), 61) &&
+          near(on_ms(1, 55, 0) - on_ms(1, 52, 0), 61) && near(on_ms(1, 55, 0) - t0, 183), "UP: the bass, then 48 52 55 a sixteenth apart");
+    CHECK(mo_n(0x90, 48) == 1 && mo_n(0x91, 36) == 1, "UP: held to the bar's end");
+    tap(H1_BTN_PLAY);
+    CHECK(exact(), "UP: and its offs");
+    chords4(); st.spare[3] = 2;                  /* stopped in the middle of the roll */
+    tap(H1_BTN_PLAY); go(20); tap(H1_BTN_PLAY); go(400);
+    CHECK(mo_n(0x91, 36) == 1 && mo_n(0x90, 55) == 0 && exact() && gated() == 0,
+          "UP stopped mid-roll: what went out ends, the rest never goes out");
+
+    chords4(); st.spare[3] = 3;                  /* OFFBEAT */
+    tap(H1_BTN_SEQ);
+    t0 = (int)ms;
+    tap(H1_BTN_PLAY); go(20);
+    CHECK(!strncmp(ui_lane_head(), "C MAJ . ", 8) && mo_n(0x90, 48) == 0, "OFFBEAT: on the beat silent, the key line names C MAJ");
+    go(900);
+    CHECK(mo_n(0x90, 48) == 4 && mo_n(0x91, 36) == 4 && near(on_ms(1, 48, 0) - t0, 150) &&
+          near(on_ms(1, 48, 1) - on_ms(1, 48, 0), 244) && near(on_ms(1, 48, 2) - on_ms(1, 48, 1), 244) &&
+          near(on_ms(1, 48, 3) - on_ms(1, 48, 2), 244), "OFFBEAT: bar 1's chord on the four ands");
+    tap(H1_BTN_PLAY);
+    CHECK(restruck_clean() && exact(), "OFFBEAT: and its offs");
+
+    chords4(); st.spare[3] = 3; st.seq[2] = 4;   /* 7/8: seven eighths, the off-beats the 2nd, 4th and 6th */
+    go(30); lane(0, 3, 0); lane(1, 3, 3); nmo = 0;
+    tap(H1_BTN_PLAY); go(800); tap(H1_BTN_PLAY);
+    CHECK(mo_n(0x90, 48) == 3 && exact(), "OFFBEAT in 7/8: three a bar");
+
+    for (s = 1; s < 4; s++)                      /* every style: what ends or moves the tape under a chord */
+        for (i = 0; i < 12; i++) {
+            char what[48];
+            chords4(); st.spare[3] = (uint8_t)s;
+            tap(H1_BTN_PLAY); go(i == 2 ? 2500 : 560);
+            switch (i) {
+            case 0: tap(H1_BTN_PLAY); break;
+            case 1: st.tape[1] = 2; break;
+            case 2: st.seq[1] = 1; break;
+            case 3: st.seq[2] = 1; break;
+            case 4: st.tape[0] = TAPE_SPD_REV; break;
+            case 5: st.tape[0] = TAPE_SPD_HALF; break;
+            case 6: st.tape[0] = TAPE_SPD_2X; break;
+            case 7:
+                p = h1_state(&sn); memcpy(sb, p, sn);
+                p = h1_loop(&ln); memcpy(lb, p, ln);
+                h1_project_load(sb, sn, lb, ln);
+                break;
+            case 8: p = h1_state(&sn); memcpy(sb, p, sn); h1_state_load(sb, sn); break;
+            case 9: h1_button(H1_BTN_HOME, 1); go(900); h1_button(H1_BTN_HOME, 0); break;
+            case 10: st.seq[0] = SEQ_STEP; break;
+            default: st.spare[3] = (uint8_t)(s % 3 + 1); break;   /* (STYLE turned under it) */
+            }
+            go(1500);
+            if (i != 10 && playing()) tap(H1_BTN_PLAY);
+            go(100);
+            snprintf(what, sizeof what, "%s, change %d: every on has its off", STY[s], i);
+            CHECK(exact() && gated() == 0, what);
+        }
+}
+
 int main(void)
 {
     feel_page();
     golden();
+    styles();
     printf("feel: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
