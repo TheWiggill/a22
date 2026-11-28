@@ -114,8 +114,9 @@ enum { TRICK_OFF = 0, TRICK_BRAKE, TRICK_STUT8, TRICK_STUT16, TRICK_STUT32 };
 #define TRICK_SMOOTH 16          /* with fx_master_block's trick: a punch's change, faded over 10 ms */
 enum { PUNCH_LPF = 5, PUNCH_HPF, PUNCH_CRUSH, PUNCH_GATE };   /* punches 1-4 are TRICK's own */
 enum { CLICK_REC = 0, CLICK_ON, CLICK_OFF };
-enum { CHORD_OFF = 0, CHORD_MEMORY, CHORD_SCALE, CHORD_SHAPE };
+enum { CHORD_OFF = 0, CHORD_MEMORY, CHORD_SCALE, CHORD_SHAPE, CHORD_PADS };   /* (PADS: a chord a white key) */
 #define CHORD_MAX 6              /* notes a chord can have */
+#define VOICE_SMOOTH 4           /* VOICING: CLOSE, OPEN, DROP2, +BASS, SMOOTH */
 #define CHORD_NSCALE 6           /* SCALE's types: TRIAD, 7TH, SUS2, SUS4, ADD9, 6TH */
 #define CHORD_NSHAPE 8           /* SHAPE's: MAJ, MIN, SUS4, 7, MIN7, MAJ7, POWER, OCT */
 
@@ -260,7 +261,7 @@ void wire_test_whole_row(int on);        /* tests/sleep.c: WIRE clears its whole
 extern const InstDef *const insts[];
 
 /* ---- pages ---------------------------------------------------------------------------- */
-enum { PG_HOME = 0, PG_FX, PG_MIX, PG_ENV, PG_LFO, PG_GLO, PG_ARP, PG_SEQ, NPAGE };
+enum { PG_HOME = 0, PG_FX, PG_MIX, PG_ENV, PG_LFO, PG_GLO, PG_ARP, PG_SEQ, PG_CHORD, NPAGE };
 enum { PK_PCT, PK_ENUM, PK_INT };
 
 typedef struct ParamDef {
@@ -298,8 +299,9 @@ enum {
     EV_SNAP_LOAD,                /* load patch from snapshot 0..7 */
     EV_MIDI_OFF,                 /* MIDI's all notes off (CC 123): the notes MIDI plays end, the tape plays on */
     EV_PUNCH,                    /* a punch 1-8 starts, 0 ends it; bit 23: the tape's (the hand's wins) */
-    EV_LANE                      /* the key lane: a = the bar 0-31, bits 16-17 the field (0 ROOT, 1 SCALE, 2 DEG),
+    EV_LANE,                     /* the key lane: a = the bar 0-31, bits 16-17 the field (0 ROOT, 1 SCALE, 2 DEG),
                                   * bits 18-22 its value (ROOT 0-11, SCALE 0-7, DEG 0-6; 31: none) (eng_post_lane) */
+    EV_PAD_ON, EV_PAD_OFF        /* a chord pad down or up: a = the pad 0-7 */
 };
 enum { LOOP_EMPTY, LOOP_IDLE, LOOP_ARMED, LOOP_REC, LOOP_PLAY, LOOP_DUB };
 
@@ -353,6 +355,8 @@ void eng_stage_clock(uint32_t (*clock)(void));
 uint32_t eng_stages(uint32_t out[H1_NSTG]);
 void eng_snapshot(Vis *vis);
 uint32_t eng_sounding_lo(void);
+int eng_chord_last(uint8_t out[CHORD_MAX]);  /* the last chord's notes, low to high; 0: none yet */
+int eng_chord_pad(int *pc, int *type);   /* 1: the last chord was a pad's, with its root's pitch class and type */
 int eng_seq_leds(uint32_t *out, int page_open, int blink);
 uint32_t eng_voices(void);
 int eng_quiet(void);
@@ -378,6 +382,24 @@ uint8_t eng_key_live(void);                     /* the keys' key: eng_key_play's
 int eng_follows(int trk, int part);             /* KEY on for the track, and not a drum part (synth.c) */
 #define INST_KIT 8                              /* the drum engines: their notes never follow the key */
 #define INST_SKINS 13
+
+/* chordsets.c: the chord pads' types and sets, a pad's notes and numeral. No engine state: a pure module.
+ * set and pad take any int: out of range is set 0, and pad & 7. */
+#define NCHTYPE 20
+#define NCHSET 24
+typedef struct ChType { char name[8]; int8_t iv[5]; } ChType;        /* semitones above the root, -1 ends */
+typedef struct ChPad { uint8_t off, type; } ChPad;                   /* off: semitones above the key's root, 0..11 */
+typedef struct ChSet { uint8_t minor; ChPad pad[8]; } ChSet;
+enum { CH_NUM_MAJOR, CH_NUM_MINOR, CH_NUM_BORROWED };
+extern const ChType CH_TYPES[NCHTYPE];
+extern const ChSet CH_SETS[NCHSET];
+extern const char *const CH_SET_NAMES[NCHSET];
+int ch_pad_pc(int set, int pad, int root);                           /* the root's pitch class, 0..11 */
+int ch_pad_notes(int set, int pad, int root, int octave, int nt[5]); /* root position from C3, ascending: the count */
+int ch_pad_numeral(int set, int pad, char out[9]);                   /* CH_NUM_*; out: "I".."VII" or "BORROWED" */
+int ch_centre(const int *nt, int n, int octave);       /* where a chord sits: its mean note in 16ths, the octave off */
+int ch_smooth(int *nt, int n, int last, int octave);   /* nt (root position, ascending) voiced nearest `last` (a
+                                                        * centre; < 0: as it is): returns the new centre */
 
 /* FX engine (fx.c) */
 extern const char *const FX_NAMES[NFX];
