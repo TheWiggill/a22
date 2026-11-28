@@ -350,6 +350,8 @@ void eng_post_lane(int bar, int field, int value);   /* EV_LANE: a lane entry's 
 int eng_lane_get(int bar, int field);    /* the entry starting at BAR: its ROOT, SCALE, DEG or CHORD (0-7 a pad, 8
                                           * REST), or -1 for none */
 int eng_chord_at(int bar, int *from);    /* the CHORD in force at BAR (-1 none), and the bar that set it (-1) */
+int eng_loop_track(int which);           /* the chord loop's CHORDS (0) or BASS (1) track, 0..3, -1 OFF */
+int eng_loop_sounding(int *pc, int *type);   /* 1 while a loop chord sounds: its root's pitch class and type */
 uint8_t eng_key_at(int bar);             /* the key in force at BAR (GLO's where the lane has none) */
 int eng_deg_at(int bar);                 /* the DEG in force at BAR: 0 (I) to 6 */
 int eng_punch(void);                     /* the punch playing, 0-8: the hand's if held, else the tape's */

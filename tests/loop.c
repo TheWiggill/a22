@@ -4,6 +4,9 @@
  *   empty_tape   a tape with only lane entries has a length, plays and comes round, saves and loads, and overdubs
  *   chord_field  the lane's CHORD (a pad, REST, none): set, inherited, saved, loaded, refused when full; the degree
  *                a chord gives its bar, which KEY-on tracks follow, a DEG on the bar winning
+ *   loop_plays   the chords and the bass on their tracks and channels, a bar each, every on with its off whatever ends
+ *                or moves the tape; CHORDS and BASS tracks and OFF, mute, a drum engine, MONO, VOICING, a live key on
+ *                a pitch the loop holds; nothing of it recorded
  */
 #include <stdio.h>
 #include <string.h>
@@ -231,10 +234,242 @@ static void chord_field(void)
     CHECK(eng_lane_get(1, 3) == -1 && eng_loop_full() == m + 1 && (p[6] | p[7] << 8) == 2048, "full: CHORD refused, nothing lost");
 }
 
+/* ---- the loop's notes ---- */
+static int ons_of(int ch, uint8_t *out)          /* channel CH's note-ons, in order (out: room for 64) */
+{
+    int i, n = 0;
+    for (i = 0; i < nmo; i++)
+        if (mo[i][0] == (uint8_t)(0x90 | (ch - 1)) && mo[i][2] && n < 64) out[n++] = mo[i][1];
+    return n;
+}
+static int open_before(int ch, int note)         /* notes open on CH when NOTE first goes on there (-1: never) */
+{
+    int i, k, n = 0, open[128];
+    memset(open, 0, sizeof open);
+    for (i = 0; i < nmo; i++) {
+        int t = mo[i][0] & 0xF0, d = mo[i][1];
+        if ((mo[i][0] & 15) != ch - 1) continue;
+        if (t == 0x90 && mo[i][2]) {
+            if (d == note) {
+                for (k = 0; k < 128; k++) n += open[k] > 0;
+                return n;
+            }
+            open[d]++;
+        } else if (t == 0x80 || t == 0x90) open[d]--;
+    }
+    return -1;
+}
+static int open_n(int ch)                        /* notes open on CH now (-1: an off with no on) */
+{
+    int i, k, n = 0, open[128];
+    memset(open, 0, sizeof open);
+    for (i = 0; i < nmo; i++) {
+        int t = mo[i][0] & 0xF0, d = mo[i][1];
+        if ((mo[i][0] & 15) != ch - 1) continue;
+        if (t == 0x90 && mo[i][2]) open[d]++;
+        else if (t == 0x80 || t == 0x90) open[d]--;
+    }
+    for (k = 0; k < 128; k++) {
+        if (open[k] < 0) return -1;
+        n += open[k] > 0;
+    }
+    return n;
+}
+static int on_ms(int ch, int note, int nth)      /* when NOTE went on CH the NTH time (from 0), -1 never */
+{
+    int i;
+    for (i = 0; i < nmo; i++)
+        if (mo[i][0] == (uint8_t)(0x90 | (ch - 1)) && mo[i][1] == note && mo[i][2] && nth-- == 0) return (int)mo_ms[i];
+    return -1;
+}
+static int voices_on(int trk, int note)          /* voices held on TRK at NOTE (< 0: any) */
+{
+    int v, n = 0;
+    for (v = 0; v < NVOICE; v++)
+        n += voices[v].stage && voices[v].gate && voices[v].trk == trk && (note < 0 || voices[v].note == note);
+    return n;
+}
+static void chords4(void)                        /* CHORD pads 1, 4, 2, 3 on bars 1 to 4: C, F, G, A MIN */
+{
+    fresh();
+    lane(0, 3, 0); lane(1, 3, 3); lane(2, 3, 1); lane(3, 3, 2);
+    nmo = 0;
+}
+static int playing(void) { int s = seq().loop_state; return s == LOOP_PLAY || s == LOOP_DUB || s == LOOP_REC; }
+
+static void loop_plays(void)
+{
+    static const uint8_t CH1[12] = {48, 52, 55, 53, 57, 60, 55, 59, 62, 57, 60, 64}, CH2[4] = {36, 41, 43, 45};
+    static const char *const WHAT[11] = {
+        "STOP: every on has its off", "IN jumped to: every on has its off", "BARS down under bar 3's chord: every on has its off",
+        "METER changed: every on has its off", "REV: every on has its off", "0.5X: every on has its off",
+        "2X: every on has its off", "a project loaded: every on has its off", "a state loaded: every on has its off",
+        "HOLD HOME: every on has its off", "swapped to STEP: every on has its off"};
+    static uint8_t sb[4096], lb[256];
+    uint8_t got[64];
+    uint32_t sn, ln;
+    const void *p;
+    int n, t0, pc = -1, type = -1, i;
+    ChUser u;
+
+    chords4();
+    CHECK(eng_loop_track(0) == 0 && eng_loop_track(1) == 1, "CHORDS on T1, BASS on T2, as a new unit has them");
+    tap(H1_BTN_PLAY); go(1500);
+    eng_pad_get(3, &u);
+    CHECK(eng_loop_sounding(&pc, &type) && pc == 5 && type == u.type, "bar 2 sounds PAD 4, F");
+    go(2250);
+    n = ons_of(1, got);
+    CHECK(n == 12 && !memcmp(got, CH1, 12), "channel 1: C, F, G and A MIN");
+    n = ons_of(2, got);
+    CHECK(n == 4 && !memcmp(got, CH2, 4), "channel 2: their roots, an octave down");
+    t0 = on_ms(1, 48, 0);
+    CHECK(t0 >= 0 && on_ms(1, 53, 0) - t0 > 940 && on_ms(1, 53, 0) - t0 < 1060 &&
+          on_ms(1, 57, 1) - t0 > 2940 && on_ms(1, 57, 1) - t0 < 3060, "a bar each");
+    CHECK(open_before(1, 53) == 0 && open_before(1, 59) == 1 && open_before(1, 64) == 2, "each chord's offs before the next");
+    CHECK(open_before(2, 41) == 0 && open_before(2, 43) == 0 && open_before(2, 45) == 0, "and each bass note's");
+    go(500);
+    CHECK(mo_n(0x90, 48) == 2 && mo_n(0x91, 36) == 2, "round the loop, bar 1 strikes again");
+    tap(H1_BTN_PLAY);
+    CHECK(!eng_loop_sounding(&pc, &type), "stopped: nothing sounds");
+    CHECK(exact() && gated() == 0, WHAT[0]);
+
+    fresh();                                     /* a 1-bar loop, its one chord */
+    st.seq[1] = 0;
+    lane(0, 3, 0);
+    nmo = 0;
+    tap(H1_BTN_PLAY); go(3450); tap(H1_BTN_PLAY);
+    CHECK(mo_n(0x90, 48) == 4 && exact(), "a 1-bar loop: its chord once a pass");
+
+    fresh();                                     /* a chord from bar 2, REST on bar 4 */
+    lane(1, 3, 0); lane(3, 3, 8);
+    nmo = 0;
+    tap(H1_BTN_PLAY); go(850);
+    CHECK(ons_of(1, got) == 0 && ons_of(2, got) == 0, "bar 1, before the first chord: silent");
+    go(1000);
+    CHECK(ons_of(1, got) == 3 && ons_of(2, got) == 1, "bar 2: the chord");
+    go(1300);
+    CHECK(exact() && ons_of(1, got) == 3 && voices_on(0, -1) == 0 && voices_on(1, -1) == 0 && !eng_loop_sounding(&pc, &type),
+          "REST on bar 4: the chord ends and nothing plays");
+    tap(H1_BTN_PLAY);
+
+    for (i = 0; i < 11; i++) {                   /* what ends or moves the tape under a chord */
+        chords4();
+        tap(H1_BTN_PLAY); go(i == 2 ? 2500 : 500);
+        switch (i) {
+        case 0: tap(H1_BTN_PLAY); break;
+        case 1: st.tape[1] = 2; break;           /* (IN at bar 3: the playhead in bar 1 jumps there) */
+        case 2: st.seq[1] = 1; break;            /* (2 bars, the playhead in bar 3) */
+        case 3: st.seq[2] = 1; break;
+        case 4: st.tape[0] = TAPE_SPD_REV; break;
+        case 5: st.tape[0] = TAPE_SPD_HALF; break;
+        case 6: st.tape[0] = TAPE_SPD_2X; break;
+        case 7:
+            p = h1_state(&sn); memcpy(sb, p, sn);
+            p = h1_loop(&ln); memcpy(lb, p, ln);
+            CHECK(h1_project_load(sb, sn, lb, ln) == 0, "the project loads");
+            break;
+        case 8: p = h1_state(&sn); memcpy(sb, p, sn); CHECK(h1_state_load(sb, sn) == 0, "the state loads"); break;
+        case 9: h1_button(H1_BTN_HOME, 1); go(900); h1_button(H1_BTN_HOME, 0); break;
+        default: st.seq[0] = SEQ_STEP; break;
+        }
+        go(1500);
+        if (i != 10 && playing()) tap(H1_BTN_PLAY);
+        go(100);
+        CHECK(exact() && gated() == 0, WHAT[i]);
+    }
+
+    for (i = 0; i < 3; i++) {                    /* the chord's makings changed under it */
+        static const char *const EDIT[3] = {"PAD 1 edited under it", "SET turned under it", "ROOT turned under it"};
+        static const ChUser DMIN = {2, 1, 0, 3, {0, 3, 7, 0, 0, 0}};
+        chords4();
+        tap(H1_BTN_PLAY); go(500);
+        if (i == 0) { st.pad[0] = DMIN; st.pad_mask = 1; }
+        else if (i == 1) st.rsv[1] = 1;
+        else st.keys[0] = 2;
+        go(700);
+        eng_pad_get(3, &u);
+        CHECK(open_n(1) == u.n && open_n(2) == 1, EDIT[i]);
+        tap(H1_BTN_PLAY);
+        CHECK(exact(), EDIT[i]);
+    }
+
+    chords4(); st.spare[1] = 4;
+    tap(H1_BTN_PLAY); go(1500); tap(H1_BTN_PLAY);
+    CHECK(eng_loop_track(0) == -1 && ons_of(1, got) == 0 && ons_of(2, got) == 2 && exact(), "CHORDS OFF: the bass alone");
+    chords4(); st.spare[2] = 3;
+    tap(H1_BTN_PLAY); go(1500); tap(H1_BTN_PLAY);
+    CHECK(eng_loop_track(1) == -1 && ons_of(2, got) == 0 && ons_of(1, got) == 6 && exact(), "BASS OFF: the chords alone");
+    chords4(); st.spare[1] = 2;
+    tap(H1_BTN_PLAY); go(1500); tap(H1_BTN_PLAY);
+    CHECK(eng_loop_track(0) == 2 && ons_of(3, got) == 6 && ons_of(1, got) == 0 && exact(), "CHORDS on T3: channel 3");
+    chords4(); st.spare[2] = 4;
+    tap(H1_BTN_PLAY); go(1500); tap(H1_BTN_PLAY);
+    CHECK(eng_loop_track(1) == 0 && ons_of(1, got) == 8 && mo_n(0x90, 36) == 1 && ons_of(2, got) == 0 && exact(),
+          "both on T1: chord and bass on channel 1");
+
+    chords4(); st.spare[2] = 4; st.chord[2] = 3;
+    tap(H1_BTN_PLAY); go(500); tap(H1_BTN_PLAY);
+    CHECK(mo_n(0x90, 36) == 1 && exact(), "both on T1, VOICING +BASS: the bass's pitch once");
+
+    chords4(); st.trk[0].mute = 1;
+    tap(H1_BTN_PLAY); go(1500);
+    CHECK(ons_of(1, got) == 0 && voices_on(0, -1) == 0 && ons_of(2, got) == 2, "T1 muted: no chord, the bass plays on");
+    tap(H1_BTN_PLAY);
+    chords4(); st.trk[1].inst = INST_KIT; st.trk[1].algo = 0;
+    tap(H1_BTN_PLAY); go(500);
+    CHECK(mo_n(0x91, 36) == 1 && voices_on(1, -1) == 0 && voices_on(0, -1) == 3, "T2 on KIT: the bass over MIDI, no voice");
+    tap(H1_BTN_PLAY);
+    CHECK(exact(), "and its off");
+
+    chords4(); eng_post(EV_INST, 7); go(20); nmo = 0;
+    tap(H1_BTN_PLAY); go(500);
+    CHECK(ons_of(1, got) == 1 && mo_n(0x90, 48) == 1 && voices_on(0, -1) == 1, "MONO on T1: the root alone");
+    tap(H1_BTN_PLAY);
+    chords4(); st.chord[2] = 1;
+    tap(H1_BTN_PLAY); go(500);
+    n = ons_of(1, got);
+    CHECK(n == 3 && got[0] == 48 && got[1] == 55 && got[2] == 64, "VOICING OPEN: the chord voiced, 48 55 64");
+    tap(H1_BTN_PLAY);
+
+    {                                            /* the keys' last chord, which the screen shows, stays theirs */
+        uint8_t was[CHORD_MAX], now[CHORD_MAX];
+        int wn, wpc = -1, wty = -1;
+        chords4();
+        eng_post(EV_PAD_ON, 6); go(60); eng_post(EV_PAD_OFF, 6); go(60);
+        wn = eng_chord_last(was);
+        CHECK(eng_chord_pad(&wpc, &wty) && wn >= 3, "PAD 7 played by hand");
+        tap(H1_BTN_PLAY); go(1500);
+        n = eng_chord_last(now);
+        CHECK(n == wn && !memcmp(now, was, (size_t)n) && eng_chord_pad(&pc, &type) && pc == wpc && type == wty,
+              "under the loop's chords: still PAD 7's");
+        tap(H1_BTN_PLAY);
+    }
+
+    chords4();                                   /* T1's tape cleared under it */
+    tap(H1_BTN_PLAY); go(400);
+    eng_post(EV_CLEAR, 1); go(60);
+    CHECK(voices_on(0, -1) == 3 && eng_lane_get(1, 3) == 3, "CLEAR T1: the loop's chord sounds on, the lane kept");
+    tap(H1_BTN_PLAY);
+
+    chords4();                                   /* a key at G, which the loop holds on T1 */
+    tap(H1_BTN_PLAY); go(400);
+    h1_key(2, 1); go(100); h1_key(2, 0); go(100);
+    CHECK(voices_on(0, 55) == 1, "the key let go: the loop's G sounds on");
+    tap(H1_BTN_PLAY);
+
+    chords4();                                   /* REC over the loop */
+    tap(H1_BTN_PLAY); go(300);
+    tap(H1_BTN_REC); h1_key(7, 1); go(150); h1_key(7, 0); go(100); tap(H1_BTN_REC);
+    tap(H1_BTN_PLAY);
+    (void)h1_loop(&ln);
+    CHECK(ln == 12 + 8 * 6, "REC over the loop: the tape holds its four entries and the key's on and off, no chord");
+}
+
 int main(void)
 {
     empty_tape();
     chord_field();
+    loop_plays();
     printf("loop: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
