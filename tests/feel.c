@@ -7,6 +7,8 @@
  *                (7/8 too); in every style each off before the next on of its pitch, and every tape change ends it all
  *   human        HUMAN: the loop's notes a little late and soft, each off still matched, at a fast PULSE too; a pad's
  *                lowest note on time, the rest late and soft, a pad let go at once ends clean; chord memory untouched
+ *   suggest      SUGGEST: the pads that follow the one in hand (POP 1), outlined gold on PADS, their keys blinking;
+ *                none off, on a drum track or outside MODE PADS; EDIT + a key on CHORD LOOP moves the hand
  */
 #include "loop_harness.h"
 
@@ -226,12 +228,58 @@ static void human(void)
     CHECK(exact(), "and their offs");
 }
 
+/* ---- SUGGEST: POP 1 is C, G, A MIN, F, D MIN, E MIN, F ADD9, G SUS4 on keys 0, 2, 4, 6, 7, 9, 11, 12 ---- */
+static void press(int key) { h1_key(key, 1); go(60); h1_key(key, 0); go(60); }
+static int blinks(int key, int *always)          /* over a second: KEY's light on in some frames, off in others */
+{
+    int i, on = 0;
+    for (i = 0; i < 20; i++) { go(50); on += (int)(h1_key_leds() >> key & 1u); }
+    *always = on == 20;
+    return on > 0 && on < 20;
+}
+static void suggest(void)
+{
+    int always;
+    fresh(); st.chord[0] = CHORD_PADS;
+    press(0);
+    CHECK(ui_suggest() == 0, "SUGGEST OFF: none");
+    st.spare[5] = 1;
+    CHECK(ui_suggest() == (1u << 3 | 1u << 1 | 1u << 2), "after C: F, G, A MIN (pad 7's F loses to pad 4)");
+    press(2);
+    CHECK(ui_suggest() == (1u << 0 | 1u << 4 | 1u << 5), "after G: C, D MIN, E MIN");
+    press(6);
+    CHECK(ui_suggest() == (1u << 0 | 1u << 4 | 1u << 1), "after F: C (up 7), D MIN (9), G (2: pad 2 before pad 8)");
+
+    press(0);                                    /* drawn and lit */
+    hold(H1_BTN_ARP); go(100);
+    CHECK(gold(180, 52, 3, 46) > 20 && gold(186, 86, 42, 12) > 0, "PADS: pad 4 outlined gold (its left edge), its numeral gold");
+    CHECK(blinks(6, &always), "pad 4's key blinks");
+    st.spare[5] = 0; go(100);
+    CHECK(gold(180, 45, 54, 59) == 0 && !blinks(6, &always) && !always, "SUGGEST OFF: no gold, no blink");
+    st.spare[5] = 1;
+    h1_key(6, 1); go(60);
+    CHECK(!blinks(6, &always) && always, "a held pad's key stays lit");
+    h1_key(6, 0); go(60);
+
+    st.chord[0] = CHORD_MEMORY;
+    CHECK(ui_suggest() == 0, "MODE MEMORY: none");
+    st.chord[0] = CHORD_PADS;
+    eng_post(EV_INST, INST_KIT); go(60);
+    CHECK(ui_suggest() == 0, "a drum track: none");
+
+    fresh(); st.chord[0] = CHORD_PADS; st.spare[5] = 1;   /* EDIT + a key on CHORD LOOP */
+    hold(H1_BTN_ARP); h1_encoder(H1_ENC_SELECT, 1); go(60);
+    h1_button(H1_BTN_EDIT, 1); go(30); press(2); h1_button(H1_BTN_EDIT, 0); go(60);
+    CHECK(eng_lane_get(0, 3) == 1 && ui_suggest() == (1u << 0 | 1u << 4 | 1u << 5), "CHORD LOOP: pad 2 written, the hand on it");
+}
+
 int main(void)
 {
     feel_page();
     golden();
     styles();
     human();
+    suggest();
     printf("feel: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

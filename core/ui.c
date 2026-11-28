@@ -747,6 +747,21 @@ static SMALL int pad_key_of(int key)
     return -1;
 }
 static int pads_drum(void) { return st.inst == INST_KIT || st.inst == INST_SKINS; }
+/* SUGGEST: up to three pads that follow the pad in hand well, one a root, ranked by how far the root moves up (a fifth
+ * down first); bit p, pad p. None with SUGGEST OFF, outside MODE PADS or on a drum track. (Drawn: not SMALL.) */
+uint8_t ui_suggest(void)
+{
+    static const uint8_t RANK[11] = {5, 7, 9, 2, 10, 3, 8, 4, 1, 11, 6};
+    uint8_t off[8], m = 0;
+    int r, p, n = 0;
+    ChUser u;
+    if (!(st.spare[5] & 1u) || st.chord[0] != CHORD_PADS || pads_drum()) return 0;
+    for (p = 0; p < 8; p++) { eng_pad_get(p, &u); off[p] = u.off; }
+    for (r = 0; r < 11 && n < 3; r++)
+        for (p = 0; p < 8; p++)
+            if ((off[p] - off[pad_hand] + 12) % 12 == RANK[r]) { m |= (uint8_t)(1u << p); n++; break; }
+    return m;
+}
 static SMALL int pad_of(int key) { return st.chord[0] == CHORD_PADS && !pads_drum() ? pad_key_of(key) : -1; }
 
 SMALL void h1_key(int key, int down)
@@ -815,6 +830,7 @@ SMALL void h1_key(int key, int down)
             eng_post_lane(lane_bar, 3, pad);     /* into a take, nor into a kit) */
             lane_bar = (uint8_t)((lane_bar + 1) % lane_bars());
             lane_pend = 0;
+            pad_hand = pad;                      /* (SUGGEST follows the progression as it is written) */
             if (s == LOOP_ARMED || s == LOOP_REC || s == LOOP_DUB || pads_drum()) return;
             key_down[key] = KD_PAD;
             key_note[key] = (uint8_t)pad;
@@ -2331,8 +2347,8 @@ static void draw_glo_page(void)
 
 /* A chord pad's card: its key, root, type and numeral (a minor one underlined, as the lane's), the band blue, or
  * orange for a chord whose root is outside the set's key. Filled while its key is held; outlined white as the pad in
- * hand, the one last pressed. */
-static void chord_card(int pad, int root, int dim)
+ * hand, the one last pressed; outlined gold, its numeral gold, when SUGGEST picks it (SUG). */
+static void chord_card(int pad, int root, int dim, int sug)
 {
     static const char *const KEYN[8] = {"F", "G", "A", "B", "C", "D", "E", "F"};
     int set = st.rsv[1] < NCHSET ? st.rsv[1] : 0, held = key_down[SNAP_KEYS[pad]] == KD_PAD, hand = pad == pad_hand;
@@ -2350,6 +2366,7 @@ static void chord_card(int pad, int root, int dim)
     g_rect(x, y, 54.0f, 3.0f, held || hand ? 1.0f : 0.75f);
     if (hand)      { g_color(GC_WHITE); g_box(x, y, 54.0f, 59.0f, 1.8f, 1.0f); }
     else if (held) { g_color(band);     g_box(x, y, 54.0f, 59.0f, 1.6f, 1.0f); }
+    else if (sug)  { g_color(GC_GOLD);  g_box(x, y, 54.0f, 59.0f, 1.8f, 1.0f); }
     else           { g_color(GC_SLATE); g_box(x, y, 54.0f, 59.0f, 1.0f, 0.35f); }
     g_color(GC_SLATE);
     g_text(x + 4.0f, y + 6.0f, KEYN[pad], 7.0f, 1.0f, 0.8f, 0);
@@ -2357,8 +2374,7 @@ static void chord_card(int pad, int root, int dim)
     fit_text(x + 27.0f, y + 11.0f, O_ROOT[ch_base(u.off, root, 0) % 12], 17.0f, 38.0f, 1.0f);
     fit_text(x + 27.0f, y + 33.0f, ch_type_name(u.type), 9.0f, 48.0f, 0.95f);
     if (st.pad_mask & (1u << pad)) { g_color(GC_GOLD); g_disc(x + 47.0f, y + 9.0f, 2.2f, 1.0f); }   /* edited */
-    g_color(GC_WHITE);
-    g_color(GC_SLATE);
+    g_color(sug && !hand && !held ? GC_GOLD : GC_SLATE);
     fit_text(x + 27.0f, y + 47.0f, num, 7.5f, 48.0f, 0.95f);
     if (kind == CH_NUM_MINOR) {
         f32 w = g_text_w(num, 7.5f);
@@ -2371,7 +2387,7 @@ static void chord_card(int pad, int root, int dim)
 static void draw_chord_pads(void)
 {
     uint8_t key = eng_key_live();
-    int set = st.rsv[1] < NCHSET ? st.rsv[1] : 0, drum = pads_drum(), i;
+    int set = st.rsv[1] < NCHSET ? st.rsv[1] : 0, drum = pads_drum(), sug = ui_suggest(), i;
     char head[20];
     if (st.chord[0] != CHORD_PADS) {             /* the one-key modes: which one, and how it is switched */
         g_color(GC_WHITE);
@@ -2390,7 +2406,7 @@ static void draw_chord_pads(void)
     g_color(GC_SLATE);
     g_text(232.0f, 31.0f, head, 9.0f, 1.3f, 0.95f, 2);
     for (i = 0; i < 8; i++)
-        chord_card(i, key_root(key), drum);
+        chord_card(i, key_root(key), drum, sug >> i & 1);
 }
 
 /* three octaves of keys from the C at `base`, the notes given lit */
@@ -2978,11 +2994,11 @@ uint32_t h1_key_leds(void)
     if (eng_seq_leds(&m, page == PG_SEQ, fractf(tsec * 2.2f) < 0.6f)) return m;
     m = eng_sounding_lo();
     if (st.chord[0] == CHORD_PADS && !pads_drum()) {   /* a pad's key lights while held, not when a note of a
-                                                       * chord happens to sit on it */
-        int i;
+                                                       * chord happens to sit on it; SUGGEST's blink */
+        int i, sug = fractf(tsec * 2.5f) < 0.5f ? ui_suggest() : 0;
         for (i = 0; i < 8; i++) {
             m &= ~(1u << SNAP_KEYS[i]);
-            if (key_down[SNAP_KEYS[i]] == KD_PAD) m |= 1u << SNAP_KEYS[i];
+            if (key_down[SNAP_KEYS[i]] == KD_PAD || (sug >> i & 1)) m |= 1u << SNAP_KEYS[i];
         }
     }
     return m;
