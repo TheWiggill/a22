@@ -9,7 +9,7 @@
  *   sequencers  the tape, STEP and RIFF take a pad's notes
  *   smooth      SMOOTH voicing: each chord close to the last, and OCT still moves it
  *   saved       MODE PADS, the set and SMOOTH in the saved state, nonsense clamped
- *   controls    the CHORDS page: hold ARP, its two subpages' columns, EDIT + GLO, GLO without CHORD
+ *   controls    the CHORDS page: hold ARP, its subpages' columns, EDIT + GLO, GLO without CHORD
  *   screen      the eight cards drawn, the held pad alone lit, the last chord's notes, the buttons' lights
  *   hold_mid    HOLD switched on under a held pad or key: it is latched, and ends as a latched one does
  *   last_name   the last chord's name stays the one that sounded
@@ -359,7 +359,7 @@ static void screen(void)
     CHECK(seen > 5 && dark > 5, "ARP blinks on CHORDS");
     st.fx_on = 0; go(60);
     CHECK(!(h1_button_leds() & (1u << H1_BTN_FX)), "FX bypassed: FX dark on CHORDS");
-    fresh(); pads_on(0); key(0, 60); hold(H1_BTN_ARP); turn(H1_ENC_SELECT, -1); go(600);
+    fresh(); pads_on(0); key(0, 60); hold(H1_BTN_ARP); turn(H1_ENC_SELECT, -1); turn(H1_ENC_SELECT, -1); go(600);
     named = drawn(10, 22, 220, 24);
     CHECK(inked(10, 22, 220, 24) > 100, "PLAY: a name drawn");
     st.rsv[1] = 10; st.keys[0] = 5; go(600);
@@ -470,7 +470,7 @@ static void edited(void)                        /* a pad a player edited plays i
     CHECK(offs_are(E, 3) && matched(), "edited while held: the release ends what the press started");
     clear(); key(0, 60); CHECK(only(C, 3), "bit cleared: the set's chord again");
     fresh(); pads_on(0); st.pad[0] = R; st.pad_mask = 1; key(0, 60);
-    hold(H1_BTN_ARP); turn(H1_ENC_SELECT, -1); go(600);
+    hold(H1_BTN_ARP); turn(H1_ENC_SELECT, -1); turn(H1_ENC_SELECT, -1); go(600);
     CHECK(inked(10, 22, 220, 24) > 100, "CHORD PLAY names a captured pad");
 }
 

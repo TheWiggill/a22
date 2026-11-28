@@ -54,7 +54,8 @@ static const char *const O_VOICING[] = {"CLOSE", "OPEN", "DROP2", "+BASS", "SMOO
 static const char *const O_LCHORD[]  = {"-", "PAD 1", "PAD 2", "PAD 3", "PAD 4", "PAD 5", "PAD 6", "PAD 7", "PAD 8",
                                         "REST"};                 /* CHORD LOOP's CHORD: none, a pad, REST */
 static const char *const O_LTRK[]    = {"OFF", "T1", "T2", "T3", "T4"};      /* PLAY's CHORDS and BASS */
-static const char *const CHORD_SUBT[3] = {"PADS", "LOOP", "PLAY"};
+static const char *const O_STYLE[]   = {"BLOCK", "PULSE", "UP", "OFFBEAT"};  /* FEEL's STYLE */
+static const char *const CHORD_SUBT[4] = {"PADS", "LOOP", "PLAY", "FEEL"};
 /* CHORDS' MODE as the knob steps through it, and each step's stored value (PADS is stored last, so older
  * firmware reads it as OFF) */
 static const char *const O_CHKNOB[]  = {"OFF", "PADS", "MEMORY", "SCALE", "SHAPE"};
@@ -134,7 +135,7 @@ static int page_nsub(int pg)
     case PG_MIX: return 6;   /* 0 VOL, 1 PAN, 2 FX SEND, 3 MASTER EQ/DRIVE, 4 KEY, 5 OUT */
     case PG_ENV: return 2;   /* 0 AMP ADSR, 1 MOD ENV */
     case PG_GLO: return 2;   /* 0 GLOBAL, 1 KEYS */
-    case PG_CHORD: return 3; /* 0 PADS, 1 LOOP, 2 PLAY */
+    case PG_CHORD: return 4; /* 0 PADS, 1 LOOP, 2 PLAY, 3 FEEL */
     case PG_SEQ: return st.seq[0] == SEQ_TAPE ? 3 : 2;   /* 0 TAPE DECK, 1 TAPE EDIT, 2 LANE (or STEP) */
     default:     return 1;
     }
@@ -226,6 +227,12 @@ const ParamDef *page_param(int pg, int i)
             dyn_p.name = "STRUM"; dyn_p.max = 100;
         } else if (sub == 2) {                   /* where the chord loop goes: OFF, T1..T4 */
             dyn_p.name = i == 2 ? "CHORDS" : "BASS"; dyn_p.kind = PK_ENUM; dyn_p.max = 4; dyn_p.opts = O_LTRK;
+        } else if (sub == 3 && i == 0) {         /* FEEL: STYLE, HUMAN, SUGGEST */
+            dyn_p.name = "STYLE"; dyn_p.kind = PK_ENUM; dyn_p.max = 3; dyn_p.opts = O_STYLE;
+        } else if (sub == 3 && i == 1) {
+            dyn_p.name = "HUMAN"; dyn_p.max = 100;
+        } else if (sub == 3 && i == 2) {
+            dyn_p.name = "SUGGEST"; dyn_p.kind = PK_ENUM; dyn_p.max = 1; dyn_p.opts = O_ONOFF;
         }
         return &dyn_p;
     }
@@ -315,6 +322,7 @@ uint8_t *page_value(int pg, int i)
             knob = (uint8_t)(eng_loop_track(i - 2) + 1);
             return &knob;
         }
+        if (sub == 3 && i < 3) return &st.spare[3 + i];   /* STYLE, HUMAN, SUGGEST */
         empty = 0;
         return &empty;
     }
@@ -739,6 +747,21 @@ static SMALL int pad_key_of(int key)
     return -1;
 }
 static int pads_drum(void) { return st.inst == INST_KIT || st.inst == INST_SKINS; }
+/* SUGGEST: up to three pads that follow the pad in hand well, one a root, ranked by how far the root moves up (a fifth
+ * down first); bit p, pad p. None with SUGGEST OFF, outside MODE PADS or on a drum track. (Drawn: not SMALL.) */
+uint8_t ui_suggest(void)
+{
+    static const uint8_t RANK[11] = {5, 7, 9, 2, 10, 3, 8, 4, 1, 11, 6};
+    uint8_t off[8], m = 0;
+    int r, p, n = 0;
+    ChUser u;
+    if (!(st.spare[5] & 1u) || st.chord[0] != CHORD_PADS || pads_drum()) return 0;
+    for (p = 0; p < 8; p++) { eng_pad_get(p, &u); off[p] = u.off; }
+    for (r = 0; r < 11 && n < 3; r++)
+        for (p = 0; p < 8; p++)
+            if ((off[p] - off[pad_hand] + 12) % 12 == RANK[r]) { m |= (uint8_t)(1u << p); n++; break; }
+    return m;
+}
 static SMALL int pad_of(int key) { return st.chord[0] == CHORD_PADS && !pads_drum() ? pad_key_of(key) : -1; }
 
 SMALL void h1_key(int key, int down)
@@ -807,6 +830,7 @@ SMALL void h1_key(int key, int down)
             eng_post_lane(lane_bar, 3, pad);     /* into a take, nor into a kit) */
             lane_bar = (uint8_t)((lane_bar + 1) % lane_bars());
             lane_pend = 0;
+            pad_hand = pad;                      /* (SUGGEST follows the progression as it is written) */
             if (s == LOOP_ARMED || s == LOOP_REC || s == LOOP_DUB || pads_drum()) return;
             key_down[key] = KD_PAD;
             key_note[key] = (uint8_t)pad;
@@ -1506,7 +1530,7 @@ SMALL int h1_control(int enc, int *lo, int *hi, const char **name, const char **
             d = put_i(d, v + 1);
             if (page == PG_MIX && v < 6) put_s(put_s(d, " "), MIX_SUBT[v]);
             if (page == PG_SEQ && v == 2 && st.seq[0] == SEQ_TAPE) put_s(put_s(d, " "), "LANE");
-            if (page == PG_CHORD && v < 3) put_s(put_s(d, " "), CHORD_SUBT[v]);
+            if (page == PG_CHORD && v < 4) put_s(put_s(d, " "), CHORD_SUBT[v]);
         }
         break;
     default: {
@@ -2323,8 +2347,8 @@ static void draw_glo_page(void)
 
 /* A chord pad's card: its key, root, type and numeral (a minor one underlined, as the lane's), the band blue, or
  * orange for a chord whose root is outside the set's key. Filled while its key is held; outlined white as the pad in
- * hand, the one last pressed. */
-static void chord_card(int pad, int root, int dim)
+ * hand, the one last pressed; outlined gold, its numeral gold, when SUGGEST picks it (SUG). */
+static void chord_card(int pad, int root, int dim, int sug)
 {
     static const char *const KEYN[8] = {"F", "G", "A", "B", "C", "D", "E", "F"};
     int set = st.rsv[1] < NCHSET ? st.rsv[1] : 0, held = key_down[SNAP_KEYS[pad]] == KD_PAD, hand = pad == pad_hand;
@@ -2342,6 +2366,7 @@ static void chord_card(int pad, int root, int dim)
     g_rect(x, y, 54.0f, 3.0f, held || hand ? 1.0f : 0.75f);
     if (hand)      { g_color(GC_WHITE); g_box(x, y, 54.0f, 59.0f, 1.8f, 1.0f); }
     else if (held) { g_color(band);     g_box(x, y, 54.0f, 59.0f, 1.6f, 1.0f); }
+    else if (sug)  { g_color(GC_GOLD);  g_box(x, y, 54.0f, 59.0f, 1.8f, 1.0f); }
     else           { g_color(GC_SLATE); g_box(x, y, 54.0f, 59.0f, 1.0f, 0.35f); }
     g_color(GC_SLATE);
     g_text(x + 4.0f, y + 6.0f, KEYN[pad], 7.0f, 1.0f, 0.8f, 0);
@@ -2349,8 +2374,7 @@ static void chord_card(int pad, int root, int dim)
     fit_text(x + 27.0f, y + 11.0f, O_ROOT[ch_base(u.off, root, 0) % 12], 17.0f, 38.0f, 1.0f);
     fit_text(x + 27.0f, y + 33.0f, ch_type_name(u.type), 9.0f, 48.0f, 0.95f);
     if (st.pad_mask & (1u << pad)) { g_color(GC_GOLD); g_disc(x + 47.0f, y + 9.0f, 2.2f, 1.0f); }   /* edited */
-    g_color(GC_WHITE);
-    g_color(GC_SLATE);
+    g_color(sug && !hand && !held ? GC_GOLD : GC_SLATE);
     fit_text(x + 27.0f, y + 47.0f, num, 7.5f, 48.0f, 0.95f);
     if (kind == CH_NUM_MINOR) {
         f32 w = g_text_w(num, 7.5f);
@@ -2363,7 +2387,7 @@ static void chord_card(int pad, int root, int dim)
 static void draw_chord_pads(void)
 {
     uint8_t key = eng_key_live();
-    int set = st.rsv[1] < NCHSET ? st.rsv[1] : 0, drum = pads_drum(), i;
+    int set = st.rsv[1] < NCHSET ? st.rsv[1] : 0, drum = pads_drum(), sug = ui_suggest(), i;
     char head[20];
     if (st.chord[0] != CHORD_PADS) {             /* the one-key modes: which one, and how it is switched */
         g_color(GC_WHITE);
@@ -2382,7 +2406,7 @@ static void draw_chord_pads(void)
     g_color(GC_SLATE);
     g_text(232.0f, 31.0f, head, 9.0f, 1.3f, 0.95f, 2);
     for (i = 0; i < 8; i++)
-        chord_card(i, key_root(key), drum);
+        chord_card(i, key_root(key), drum, sug >> i & 1);
 }
 
 /* three octaves of keys from the C at `base`, the notes given lit */
@@ -2501,12 +2525,42 @@ static void draw_loop_tracks(void)               /* PLAY: where the chord loop's
     }
 }
 
+/* FEEL: a bar of the loop in its STYLE, an eighth a cell, the chord's row above the bass's, and what HUMAN does */
+static void draw_chord_feel(void)
+{
+    static const char *const ROW[2] = {"CHORDS", "BASS"};
+    int style = st.spare[3] & 3, n = seq_bar_ticks() / 48, k, c;
+    f32 w = 224.0f / (f32)n;
+    char s[24];
+    for (k = 0; k < 2; k++) {
+        f32 y = k ? 106.0f : 58.0f, h = k ? 18.0f : 30.0f;
+        g_color(GC_SLATE);
+        g_text(8.0f, y - 10.0f, ROW[k], 7.0f, 1.2f, 0.85f, 0);
+        for (c = 0; c < n; c++) g_box(8.0f + (f32)c * w, y, w, h, 1.0f, 0.3f);
+        g_color(k ? GC_GREEN : GC_BLUE);
+        if (style == 0 || (style == 2 && k)) g_rect(8.0f, y, 224.0f, h, 0.8f);   /* held the bar */
+        else if (style == 2)                     /* UP: three notes, a sixteenth apart, then held */
+            for (c = 0; c < 3; c++)
+                g_rect(8.0f + (f32)(c + 1) * w * 0.5f, y + h - (f32)(c + 1) * h / 3.0f, 224.0f - (f32)(c + 1) * w * 0.5f,
+                       h / 3.0f - 1.0f, 0.8f);
+        else
+            for (c = 0; c < n; c++)              /* PULSE: every eighth; OFFBEAT: those that start no beat */
+                if (style == 1 || !eng_beat(c)) g_rect(8.0f + (f32)c * w + 1.5f, y, w - 3.0f, h, 0.8f);
+    }
+    put_s(put_i(put_s(s, "HUMAN "), st.spare[4]), st.spare[4] ? ": LATE, SOFT" : ": ON THE GRID");
+    g_color(st.spare[4] ? GC_WHITE : GC_SLATE);
+    fit_text(120.0f, 142.0f, s, 9.0f, 224.0f, 0.95f);
+    g_color(GC_WHITE);
+}
+
 static void draw_chords_page(void)
 {
-    static const char *const TITLE[3] = {"CHORD PADS", "CHORD LOOP", "CHORD PLAY"}, *const POS[3] = {"1/3", "2/3", "3/3"};
-    int sub = subpage[PG_CHORD] < 3 ? subpage[PG_CHORD] : 0;
+    static const char *const TITLE[4] = {"CHORD PADS", "CHORD LOOP", "CHORD PLAY", "CHORD FEEL"},
+                             *const POS[4] = {"1/4", "2/4", "3/4", "4/4"};
+    int sub = subpage[PG_CHORD] < 4 ? subpage[PG_CHORD] : 0;
     draw_topbar(O_TRK[st.track], TITLE[sub], POS[sub]);
-    if (sub == 2) { draw_chord_play(); draw_loop_tracks(); }
+    if (sub == 3) draw_chord_feel();
+    else if (sub == 2) { draw_chord_play(); draw_loop_tracks(); }
     else if (sub == 1) draw_chord_loop();
     else draw_chord_pads();
     draw_bottom_cols(PG_CHORD, 182.0f);
@@ -2940,11 +2994,11 @@ uint32_t h1_key_leds(void)
     if (eng_seq_leds(&m, page == PG_SEQ, fractf(tsec * 2.2f) < 0.6f)) return m;
     m = eng_sounding_lo();
     if (st.chord[0] == CHORD_PADS && !pads_drum()) {   /* a pad's key lights while held, not when a note of a
-                                                       * chord happens to sit on it */
-        int i;
+                                                       * chord happens to sit on it; SUGGEST's blink */
+        int i, sug = fractf(tsec * 2.5f) < 0.5f ? ui_suggest() : 0;
         for (i = 0; i < 8; i++) {
             m &= ~(1u << SNAP_KEYS[i]);
-            if (key_down[SNAP_KEYS[i]] == KD_PAD) m |= 1u << SNAP_KEYS[i];
+            if (key_down[SNAP_KEYS[i]] == KD_PAD || (sug >> i & 1)) m |= 1u << SNAP_KEYS[i];
         }
     }
     return m;

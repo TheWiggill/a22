@@ -31,6 +31,7 @@ adds a RAM buffer.
 | sprint 2, `b5ba1da` | 569,656 B | **11,908 B** | 9,112 B | **920 B** | 2,156 B flash (2 KB), 112 B SRAM (100 B) |
 | CYCLE's KEYS out, `6f5d34a` | 553,200 B | 28,364 B | 9,112 B | 920 B | 16,456 B back |
 | sprint 3, `cc10079` | 558,944 B | **22,620 B** | 8,920 B | **728 B** | 5,744 B flash (5 KB), 192 B SRAM (160 B) |
+| sprint 4, `c7acd32` | 562,480 B | **19,084 B** | 8,872 B | **680 B** | 3,536 B flash (3 KB), 48 B SRAM (40 B) |
 
 ## Rules for every sprint
 
@@ -110,6 +111,9 @@ STEP-S+R, STRING and REED blended). Expected about 28 KB free afterwards, to be 
 5,744 B (15% over), leaving 22,620 B against the 7 KB sprint 4 and the margin ask. SRAM: 728 B over the spare against
 40 B estimated for sprint 4.
 
+**After sprint 4 (2026-11-28, CI run 46187990096):** 19,084 B free, well over the 4 KB margin; SRAM 680 B over the
+spare. The four sprints took 18,204 B of flash in all (15 KB estimated), with 16,456 B won back from CYCLE's KEYS bank.
+
 ## Sprint 3: the chord loop
 
 - [x] **First, the empty tape:** a tape with only lane entries has a length, plays, saves and loads.
@@ -130,11 +134,11 @@ STEP-S+R, STRING and REED blended). Expected about 28 KB free afterwards, to be 
 
 ## Sprint 4: feel and suggestions
 
-- [ ] **SUGGEST:** up to three pads blink and are outlined, ranked from the root's movement.
-- [ ] **HUMAN:** small delays and lower velocities, never past the next note-on of the same pitch, off at 0 to the bit.
-- [ ] **STYLE:** BLOCK, PULSE, UP, OFFBEAT for the loop.
-- [ ] **FEEL** subpage with the three.
-- [ ] **Tests:** HUMAN 0 and STYLE BLOCK give sprint 3's output exactly; offs matched in every style.
+- [x] **SUGGEST:** up to three pads blink and are outlined, ranked from the root's movement.
+- [x] **HUMAN:** small delays and lower velocities, never past the next note-on of the same pitch, off at 0 to the bit.
+- [x] **STYLE:** BLOCK, PULSE, UP, OFFBEAT for the loop.
+- [x] **FEEL** subpage with the three.
+- [x] **Tests:** HUMAN 0 and STYLE BLOCK give sprint 3's output exactly; offs matched in every style.
 
 ## Not in this plan
 

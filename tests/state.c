@@ -9,7 +9,8 @@
  *   version 6   edited pads saved and loaded again, to the byte, from an odd address
  *   refused     a wrong size for its version, another version, another magic, a few bytes: nothing changes
  *   pad clamps  a pad record out of range is dropped, the good one beside it kept
- *   spare clamps the chord loop's bytes (MIDI only, CHORDS and BASS tracks) out of range load in range
+ *   spare clamps the chord loop's bytes (MIDI only, CHORDS and BASS tracks, STYLE, HUMAN, SUGGEST) out of range
+ *                load in range
  *   new slots   an engine or effect past what a state was saved with (ninst, nfx) comes up as new, the
  *               ones before it as saved: so adding an engine or effect needs no new version. Also a version 5
  *               state from before SKINS (13 engines, its slot empty) brings SKINS up as new, CYCLE as saved;
@@ -194,6 +195,14 @@ static void spare_clamps(void)
     s[0] = 0x0A; s[1] = 4; s[2] = 3;
     h1_init(44100);
     CHECK(h1_state_load(buf, sizeof(H1State)) == 0 && st.spare[0] == 0x0A && st.spare[1] == 4 && st.spare[2] == 3,
+          "in range: kept");
+    s[3] = 9; s[4] = 101; s[5] = 0xFE;
+    h1_init(44100);
+    CHECK(h1_state_load(buf, sizeof(H1State)) == 0 && st.spare[3] == 0 && st.spare[4] == 0 && st.spare[5] == 0,
+          "FEEL's bytes out of range: STYLE BLOCK, HUMAN 0, SUGGEST OFF");
+    s[3] = 3; s[4] = 100; s[5] = 1;
+    h1_init(44100);
+    CHECK(h1_state_load(buf, sizeof(H1State)) == 0 && st.spare[3] == 3 && st.spare[4] == 100 && st.spare[5] == 1,
           "in range: kept");
 }
 

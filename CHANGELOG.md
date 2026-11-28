@@ -50,6 +50,15 @@ A22's own history starts here. It is derived from h1 as of its 0.3.0; h1's histo
   tracks and MIX OUT are kept in the saved state's spare bytes. `tests/loop.c` and `tests/loop.txt`. Not yet timed on an
   FM-1 or recorded in a DAW.
 
+**Chord feel**
+- CHORDS' fourth subpage, **FEEL**. **STYLE** plays the loop's chord and bass held for the bar (BLOCK, as before),
+  struck again every eighth (PULSE), rolled up a sixteenth a note after the bass (UP), or only on the eighths between
+  the beats (OFFBEAT; 6/8 in dotted quarters, 7/8 as 2+2+3). **HUMAN** puts each note of the loop, and each of a pad's notes after its lowest, up to 25 ms late and up
+  to 30 softer, note by note; chord memory and single keys stay as played. **SUGGEST** outlines in gold up to three
+  pads that follow the pad in hand well, one a root, a fifth down first, and blinks their keys.
+- Saved in the settings' spare bytes: no new version, and older firmware ignores them. At STYLE BLOCK and HUMAN 0 the
+  loop sends what it did, to the byte. `tests/feel.c` and `tests/feel.txt`. Not yet timed on an FM-1 or recorded in a DAW.
+
 **USB audio stems**
 - The USB audio input has ten channels: the mix on 1 and 2 as before (the same to the bit), and T1 to T4 on 3-4, 5-6,
   7-8 and 9-10. Each track is taken as it goes into the mix, after its volume and pan, with the limiter's gain and

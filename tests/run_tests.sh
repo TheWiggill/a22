@@ -39,6 +39,7 @@
 #              recording over a DEG stores the note down, the live keys and chord SCALE snap to it, STEP ignores it
 #   loop       the chord loop: the lane's CHORD field, played by the tape on the CHORDS and BASS tracks, every off
 #              matched whatever changes; MIDI-only tracks; the CHORD LOOP page
+#   feel       the chord loop's STYLE and HUMAN, pads' HUMAN, SUGGEST, the FEEL subpage
 #   stems      the USB audio input's stems: T1 to T4 each on its own pair, a muted one silent, the mix the same to
 #              the bit with them or without, nothing written while nobody records, and they add up to the mix
 #              (master bus flat), the limiter's gain on them too
@@ -89,6 +90,8 @@ python3 tests/projfiles.py "$out/a22_host"
 # CHORD LOOP: EDIT + the chord keys writes four bars (said LOOP), PLAY sends Start, each bar's chord on channel 1 and
 # its bass on 2 with their offs, PLAY again Stop and the last offs
 "$out/a22_host" tests/loop.txt "$out"
+# CHORD FEEL: STYLE PULSE (said), the loop's chord and bass struck again within bar 1, Stop and their offs
+"$out/a22_host" tests/feel.txt "$out"
 # STEMS: the USB audio input's ten channels, a take on each track then a pass recorded at half MASTER, checked by
 # tools/a22_stems.py: T1 to T4 on 3-4 to 9-10 in turn, fitting the mix but for its master bus, T1 muted silent
 "$out/a22_host" tests/stems.txt "$out"
@@ -140,6 +143,8 @@ $CC -std=c99 $SAN core/*.c tests/lane.c -o build/a22lane -lm
 build/a22lane
 $CC -std=c99 $SAN core/*.c tests/loop.c -o build/a22loop -lm
 build/a22loop
+$CC -std=c99 $SAN core/*.c tests/feel.c -o build/a22feel -lm
+build/a22feel
 $CC -std=c99 $SAN core/*.c tests/overload.c -o build/a22overload -lm
 build/a22overload
 $CC -std=c99 $SAN core/*.c tests/stems.c -o build/a22stems -lm

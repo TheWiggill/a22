@@ -501,6 +501,9 @@ static const uint8_t GRID_TICKS[3]   = {48, 24, 12};
 static const f32 RATE_TICKS[6]       = {96.0f, 48.0f, 32.0f, 24.0f, 16.0f, 12.0f};
 
 int seq_bar_ticks(void)  { return METER_TICKS[st.seq[2] < 5 ? st.seq[2] : 0]; }
+/* bit e: the bar's eighth e starts a beat (6/8 counts dotted quarters, 7/8 is 2+2+3); STYLE OFFBEAT plays the rest */
+static const uint16_t METER_BEATS[5] = {0x55, 0x15, 0x155, 0x09, 0x15};
+int eng_beat(int e) { return e >= 0 && e < 16 && (METER_BEATS[st.seq[2] < 5 ? st.seq[2] : 0] >> e & 1u); }
 int seq_grid_ticks(void) { return GRID_TICKS[st.seq[4] < 3 ? st.seq[4] : 1]; }
 int seq_accent(int tick)
 {
@@ -2006,10 +2009,31 @@ static int pad_build(int pad, uint8_t *out)       /* a pad's chord, the one in f
     return m;
 }
 
-static void ch_on(const ChSlot *c, int i)
+/* HUMAN (spare[4], 0..100): a note up to HUMAN x 0.25 ms late and up to HUMAN x 0.3 softer, picked anew a note; at 0
+ * nothing is drawn, so nothing moves */
+static uint32_t feel_rng = 0x5EED1234u;
+static SMALL int feel_rand(int n)                /* 0..n-1 (n > 0) */
+{
+    feel_rng ^= feel_rng << 13;
+    feel_rng ^= feel_rng >> 17;
+    feel_rng ^= feel_rng << 5;
+    return (int)(feel_rng % (uint32_t)n);
+}
+static SMALL uint32_t human_late(void)           /* in blocks */
+{
+    int h = st.spare[4];
+    return h ? (uint32_t)((f32)feel_rand(h + 1) * 0.00025f / ((f32)CTRL * ISR) + 0.5f) : 0u;
+}
+static SMALL int human_vel(int vel)
+{
+    int h = st.spare[4];
+    return h ? iclamp(vel - feel_rand(h * 3 / 10 + 1), 1, 127) : vel;
+}
+
+static void ch_on(const ChSlot *c, int i)        /* (a pad's notes past its lowest: HUMAN's velocity) */
 {
     int n = c->note[i];
-    if (ch_cnt[n]++ == 0) eff_note(n, 1, c->vel, c->midi);
+    if (ch_cnt[n]++ == 0) eff_note(n, 1, c->pad && i ? human_vel(c->vel) : c->vel, c->midi);
     if (!ch_cnt[n]) ch_cnt[n] = 255;
 }
 
@@ -2033,13 +2057,13 @@ static ChSlot *ch_free(void)
 }
 
 static void ch_start(ChSlot *c)                              /* its notes: the lowest now, the rest as STRUM says */
-{
+{                                                            /* (and a pad's as HUMAN says too) */
     uint32_t gap = (uint32_t)((f32)st.chord[3] * 0.0006f / ((f32)CTRL * ISR) + 0.5f);   /* 0..60 ms, in blocks */
     int i;
     c->sent = 0;
     for (i = 0; i < c->n; i++) {
-        c->due[i] = blkno + gap * (uint32_t)i;
-        if (i == 0 || !gap) {
+        c->due[i] = blkno + gap * (uint32_t)i + (c->pad && i ? human_late() : 0u);
+        if (c->due[i] == blkno) {
             c->sent |= (uint8_t)(1u << i);
             ch_on(c, i);
         }
@@ -2114,11 +2138,13 @@ static void chord_clear(void)                                /* (the voices are 
  * GLO's: a knob turned waits for the next chord) and the two tracks are held against what sounds (loop_sig); on a
  * change what sounds ends and the new chord starts, at velocity 100: the pad's
  * notes in the bar's key, voiced as VOICING says (a mono engine: its root), and the root an octave below on BASS. Its
- * voices are seq 2, so no tape or live off ends them, and nothing of it is recorded. What went out is kept (loop_nt,
- * loop_tk) and its offs are those, whatever the pads, the set or the key are by then. A muted track starts nothing; a
+ * voices are seq 2, so no tape or live off ends them, and nothing of it is recorded. Its notes are kept (loop_nt,
+ * loop_tk), each with the block it goes out in and its velocity (loop_due, loop_vl), and its offs are those that went
+ * out (loop_sent), whatever the pads, the set or the key are by then: a note whose off comes first never sounds. A muted track starts nothing; a
  * drum engine sends MIDI and starts no voice. */
 #define LOOP_NN (CHORD_MAX + 1)
-static uint8_t loop_nt[LOOP_NN], loop_tk[LOOP_NN];
+static uint8_t loop_nt[LOOP_NN], loop_tk[LOOP_NN], loop_vl[LOOP_NN], loop_sent;   /* loop_sent: bit i went out */
+static uint32_t loop_due[LOOP_NN];
 static int loop_nn, loop_ctr = -1;               /* loop_ctr: its last chord's centre (SMOOTH), apart from the keys' */
 static int32_t loop_sig = -1;                    /* -1: nothing sounds */
 static volatile int loop_show = -1;              /* the chord sounding: its root's pitch class + 16 * type; -1 none */
@@ -2142,11 +2168,13 @@ static int loop_part(int t)                      /* the engine a track plays now
 static void loop_offs(void)
 {
     int i;
-    for (i = 0; i < loop_nn; i++) {
-        voice_off_ex(loop_nt[i], loop_tk[i], 2);
-        mout_trk(loop_tk[i], 0, loop_nt[i], 0);
-    }
+    for (i = 0; i < loop_nn; i++)
+        if (loop_sent >> i & 1u) {
+            voice_off_ex(loop_nt[i], loop_tk[i], 2);
+            mout_trk(loop_tk[i], 0, loop_nt[i], 0);
+        }
     loop_nn = 0;
+    loop_sent = 0;
     loop_show = -1;
 }
 static SMALL void loop_release(void)             /* stopped, round the loop, moved: it starts again when it plays */
@@ -2155,29 +2183,47 @@ static SMALL void loop_release(void)             /* stopped, round the loop, mov
     loop_sig = -1;
     loop_ctr = -1;
 }
-static SMALL void loop_add(int t, int note)
+static SMALL void loop_send(int i)
 {
-    int i, part = loop_part(t), inst = PART_INST(part);
-    if (track_muted(t) || note < 0 || note > 127 || loop_nn >= LOOP_NN) return;
-    for (i = 0; i < loop_nn; i++)
-        if (loop_tk[i] == t && loop_nt[i] == note) return;   /* (both on one track: a pitch once) */
+    int t = loop_tk[i], part = loop_part(t), inst = PART_INST(part);
     if (inst != INST_KIT && inst != INST_SKINS)
-        voice_on_ex(note, part, t, 2, 100);
-    mout_trk(t, 1, note, 100);
-    loop_tk[loop_nn] = (uint8_t)t;
-    loop_nt[loop_nn++] = (uint8_t)note;
+        voice_on_ex(loop_nt[i], part, t, 2, loop_vl[i]);
+    mout_trk(t, 1, loop_nt[i], loop_vl[i]);
+    loop_sent |= (uint8_t)(1u << i);
 }
-static SMALL void loop_strike(int pad, int bar, int ct, int bt)
+static SMALL int loop_add(int t, int note, uint32_t due, int vel)   /* on the schedule, out now if due now: 1 */
 {
-    int nt[CHORD_MAX + 1], i, n, root = key_root(eng_key_at(bar)), base, ctr = ch_ctr, last_n = ch_last_n,
+    int i;
+    if (track_muted(t) || note < 0 || note > 127 || loop_nn >= LOOP_NN) return 0;
+    for (i = 0; i < loop_nn; i++)
+        if (loop_tk[i] == t && loop_nt[i] == note) return 0; /* (both on one track: a pitch once) */
+    loop_tk[loop_nn] = (uint8_t)t;
+    loop_nt[loop_nn] = (uint8_t)note;
+    loop_vl[loop_nn] = (uint8_t)vel;
+    loop_due[loop_nn] = due;
+    if (due == blkno) loop_send(loop_nn);
+    loop_nn++;
+    return 1;
+}
+static SMALL int loop_name(int pad, int bar)     /* what loop_show says of PAD on BAR */
+{
+    ChUser u;
+    eng_pad_get(pad, &u);
+    return ch_base(u.off, key_root(eng_key_at(bar)), 0) % 12 + 16 * u.type;
+}
+/* SIX, the sixteenth in blocks, rolls the chord up after the bass (UP); 0 strikes it all at once */
+static SMALL void loop_strike(int pad, int bar, int ct, int bt, uint32_t six)
+{
+    int nt[CHORD_MAX + 1], i, k, n, root = key_root(eng_key_at(bar)), base, ctr = ch_ctr, last_n = ch_last_n,
         last_pad = ch_last_pad;
     uint8_t out[CHORD_MAX], last[CHORD_MAX];
     ChUser u;
     eng_pad_get(pad, &u);
     base = ch_base(u.off, root, st.octave);
-    if (ct >= 0) {
+    if (six && bt >= 0) loop_add(bt, base - 12, blkno + human_late(), human_vel(100));   /* (UP: the bass first, */
+    if (ct >= 0) {                                                                       /* even on its track) */
         if (insts[PART_INST(loop_part(ct))]->mono)
-            loop_add(ct, base);
+            loop_add(ct, base, blkno + six + human_late(), human_vel(100));
         else {                                   /* (chord_voice keeps what the keys played, for the screen: kept) */
             for (i = 0; i < CHORD_MAX; i++) last[i] = ch_last[i];
             ch_ctr = loop_ctr;
@@ -2187,15 +2233,21 @@ static SMALL void loop_strike(int pad, int bar, int ct, int bt)
             for (i = 0; i < CHORD_MAX; i++) ch_last[i] = last[i];
             ch_last_n = last_n;
             ch_last_pad = last_pad;
-            for (i = 0; i < n; i++) loop_add(ct, out[i]);
+            for (i = k = 0; i < n; i++)          /* (UP: spaced by the notes taken, not those refused) */
+                k += loop_add(ct, out[i], blkno + six * (uint32_t)(six ? k + 1 : 0) + human_late(), human_vel(100));
         }
     }
-    if (bt >= 0) loop_add(bt, base - 12);
-    loop_show = ch_base(u.off, root, 0) % 12 + 16 * u.type;
+    if (!six && bt >= 0) loop_add(bt, base - 12, blkno + human_late(), human_vel(100));
+    loop_show = loop_name(pad, bar);
 }
-static void loop_tick(void)
+/* STYLE (spare[3]): BLOCK holds the chord the bar; PULSE and OFFBEAT add the eighth heard (REV counts from the bar's
+ * end) to what is compared, so each eighth ends it and strikes it again, OFFBEAT only on the eighths that start no beat
+ * (eng_beat), the chord named through the silent ones; UP rolls it up a sixteenth at TEMPO a note (DTICKS: this
+ * block's clock ticks). A note due on a track muted since is dropped (loop_vl 0), never sent. */
+static void loop_tick(f32 dticks)
 {
-    int s = loop_state, bar, from, c, ct, bt;
+    int s = loop_state, style = st.spare[3] & 3, bar, from, c, ct, bt, e = -1, i;
+    uint32_t six = 0;
     int32_t sig;
     if (st.seq[0] != SEQ_TAPE || (s != LOOP_PLAY && s != LOOP_DUB && s != LOOP_REC)) {
         if (loop_sig >= 0) loop_release();
@@ -2205,11 +2257,24 @@ static void loop_tick(void)
     c = eng_chord_at(bar, &from);
     ct = eng_loop_track(0);
     bt = eng_loop_track(1);
-    sig = (c + 1) | (from + 1) << 4 | (ct + 1) << 10 | (bt + 1) << 13 | (lane_rs[bar] & 15) << 16;
-    if (sig == loop_sig) return;
-    loop_offs();
-    loop_sig = sig;
-    if (c >= 0 && c < 8) loop_strike(c, bar, ct, bt);   /* (8: REST) */
+    if (style == 1 || style == 3) {
+        int bt_ = seq_bar_ticks(), p = (int)loop_pos % bt_;
+        e = (st.tape[0] == TAPE_SPD_REV ? bt_ - 1 - p : p) / 48;
+    } else if (style == 2 && dticks > 0.0f && !(six = (uint32_t)(24.0f / dticks + 0.5f))) six = 1;
+    sig = (c + 1) | (from + 1) << 4 | (ct + 1) << 10 | (bt + 1) << 13 | (lane_rs[bar] & 15) << 16 | (e + 1) << 20;
+    if (sig != loop_sig) {
+        loop_offs();
+        loop_sig = sig;
+        if (c >= 0 && c < 8) {                   /* (8: REST) */
+            if (style == 3 && eng_beat(e)) loop_show = loop_name(c, bar);
+            else loop_strike(c, bar, ct, bt, six);
+        }
+    }
+    for (i = 0; i < loop_nn; i++)
+        if (!(loop_sent >> i & 1u) && loop_vl[i] && (int32_t)(blkno - loop_due[i]) >= 0) {
+            if (track_muted(loop_tk[i])) loop_vl[i] = 0;
+            else loop_send(i);
+        }
 }
 
 static uint8_t latched_pads;                     /* HOLD's pads: bit p, pad p */
@@ -2795,7 +2860,7 @@ static void block(f32 *L, f32 *R)
 
     if (st.seq[0] == SEQ_STEP) step_tick(dticks);
     else tape_tick(dticks);
-    loop_tick();
+    loop_tick(dticks);
     free_tick(dticks);
     arp_tick(&st.ip[cur_i], dticks, dt);
     clock_tick(dticks);
@@ -3130,6 +3195,7 @@ SMALL void eng_init(uint32_t sample_rate)
     fx_init(SR);
     eng_rng = 0x2F6E2B1u;
     lfo_rng = 0x1F0C1F0Cu;
+    feel_rng = 0x5EED1234u;
     blkno = 16;
     run_time = blk_time = 0.0f;
     stamp_ctr = 0;

@@ -149,7 +149,7 @@ PAGES = [("FX", "FX", "the effect's four knobs"),
          ("LFO", "LFO", "SHAPE, RATE, DEPTH, TO (pitch, a knob, level or pan)"),
          ("GLOBAL", "GLO", "TEMPO, SWING, TUNE, BRIGHT; KEYS: ROOT, SCALE, GLIDE, HOLD"),
          ("CHORDS", "hold ARP", "PADS: MODE, SET, and the pad in hand's TYPE and INV (in SCALE and SHAPE: TYPE); "
-                                "LOOP: BAR, CHORD; PLAY: VOICING, STRUM, CHORDS, BASS"),
+                                "LOOP: BAR, CHORD; PLAY: VOICING, STRUM, CHORDS, BASS; FEEL: STYLE, HUMAN, SUGGEST"),
          ("SEQ", "ARP", "MODE (OFF, RIFF, SHAKE, UP, DOWN, UP/DOWN, RANDOM, CHORD), RATE, RANGE, GATE. "
                          "In SHAKE: MODE, GRAV, SPIN, BOUNCE; MODE, CAGE"),
          ("TAPE", "SEQ", "TRACK, BARS (1 to 32), SPEED (0.5X, 1X, 2X, REV), TRICK; edit: IN BAR, OUT BAR, SNAP, PITCH; "
@@ -709,7 +709,10 @@ def manual():
             CHORDS track (T1) and their roots an octave down on the BASS track (T2), each on its own MIDI channel for a
             DAW; PLAY's CHORDS and BASS move them or turn them off. The loop is never recorded, and every note it starts
             ends when the tape stops or jumps. On MIX, OUT turns a track to MIDI: it sends what it plays and stays
-            silent, and HOME says MIDI.</p></div>
+            silent, and HOME says MIDI.</p>
+          <p>FEEL, the fourth subpage: STYLE plays the loop's chords held (BLOCK), struck every eighth (PULSE), rolled up
+            after the bass (UP) or between the beats (OFFBEAT). HUMAN puts the loop's and the pads' notes a little late and
+            soft, up to 25 ms. SUGGEST outlines in gold the pads that follow the one last played, and blinks their keys.</p></div>
       </div>
     </section>
 
