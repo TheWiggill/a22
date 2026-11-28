@@ -130,11 +130,11 @@ STEP-S+R, STRING and REED blended). Expected about 28 KB free afterwards, to be 
 
 ## Sprint 4: feel and suggestions
 
-- [ ] **SUGGEST:** up to three pads blink and are outlined, ranked from the root's movement.
-- [ ] **HUMAN:** small delays and lower velocities, never past the next note-on of the same pitch, off at 0 to the bit.
-- [ ] **STYLE:** BLOCK, PULSE, UP, OFFBEAT for the loop.
-- [ ] **FEEL** subpage with the three.
-- [ ] **Tests:** HUMAN 0 and STYLE BLOCK give sprint 3's output exactly; offs matched in every style.
+- [x] **SUGGEST:** up to three pads blink and are outlined, ranked from the root's movement.
+- [x] **HUMAN:** small delays and lower velocities, never past the next note-on of the same pitch, off at 0 to the bit.
+- [x] **STYLE:** BLOCK, PULSE, UP, OFFBEAT for the loop.
+- [x] **FEEL** subpage with the three.
+- [x] **Tests:** HUMAN 0 and STYLE BLOCK give sprint 3's output exactly; offs matched in every style.
 
 ## Not in this plan
 

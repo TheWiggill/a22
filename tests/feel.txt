@@ -1,0 +1,62 @@
+# The chord loop's feel in fm1-base's host simulator: the device app, the platform simulated.
+#   ./build.sh --host, then app/build/host/a22_host tests/feel.txt app/build/host
+# ARP held opens CHORDS; EDIT + the chord keys on LOOP writes PAD 1, 4, 2 and 3 to bars 1 to 4 (POP 1 in C: C, F, G,
+# A MIN). SELECT on to FEEL (said), K1 to PULSE (said). PLAY sends Start and bar 1's chord on channel 1 and its bass on
+# 2; in the middle of bar 1 they end and are struck again (an eighth each), bar 2's chord not yet; PLAY again sends
+# Stop and their offs. Never presses SAVE.
+wait 600
+listen
+press ARP
+wait 800
+release ARP
+wait 400
+spin SELECT 1
+wait 600
+said LOOP
+press EDIT
+wait 100
+key 0 down
+wait 100
+key 0 up
+key 6 down
+wait 100
+key 6 up
+key 2 down
+wait 100
+key 2 up
+key 4 down
+wait 100
+key 4 up
+wait 100
+release EDIT
+wait 400
+spin SELECT 1
+wait 300
+spin SELECT 1
+wait 600
+said FEEL
+spin K1 1
+wait 400
+said PULSE
+shot chordfeel.png
+out
+tap PLAY
+wait 300
+expect_out USB FA 00 00
+expect_out USB 90 30 64
+expect_out USB 91 24 64
+out
+wait 400
+expect_out USB 80 30 00
+expect_out USB 90 30 64
+expect_out USB 81 24 00
+expect_out USB 91 24 64
+expect_no_out USB 90 35 64
+out
+tap PLAY
+wait 300
+expect_out USB FC 00 00
+expect_out USB 80 30 00
+expect_out USB 80 34 00
+expect_out USB 80 37 00
+expect_out USB 81 24 00

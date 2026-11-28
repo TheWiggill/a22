@@ -90,6 +90,8 @@ python3 tests/projfiles.py "$out/a22_host"
 # CHORD LOOP: EDIT + the chord keys writes four bars (said LOOP), PLAY sends Start, each bar's chord on channel 1 and
 # its bass on 2 with their offs, PLAY again Stop and the last offs
 "$out/a22_host" tests/loop.txt "$out"
+# CHORD FEEL: STYLE PULSE (said), the loop's chord and bass struck again within bar 1, Stop and their offs
+"$out/a22_host" tests/feel.txt "$out"
 # STEMS: the USB audio input's ten channels, a take on each track then a pass recorded at half MASTER, checked by
 # tools/a22_stems.py: T1 to T4 on 3-4 to 9-10 in turn, fitting the mix but for its master bus, T1 muted silent
 "$out/a22_host" tests/stems.txt "$out"

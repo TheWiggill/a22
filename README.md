@@ -88,7 +88,7 @@ A page's four columns are the four knobs. SELECT steps through its subpages.
 | ENV | ENV | ATTACK, DECAY, SUSTAIN, RELEASE; the mod envelope's DEPTH, DECAY, VEL, PUNCH |
 | LFO | LFO | SHAPE, RATE, DEPTH, TO (pitch, a knob, level or pan) |
 | GLOBAL | GLO | TEMPO, SWING, TUNE, BRIGHT; KEYS: ROOT, SCALE, GLIDE, HOLD |
-| CHORDS | hold ARP | PADS: MODE, SET, and the pad in hand's TYPE and INV (in SCALE and SHAPE: TYPE); LOOP: BAR, CHORD; PLAY: VOICING, STRUM, CHORDS, BASS |
+| CHORDS | hold ARP | PADS: MODE, SET, and the pad in hand's TYPE and INV (in SCALE and SHAPE: TYPE); LOOP: BAR, CHORD; PLAY: VOICING, STRUM, CHORDS, BASS; FEEL: STYLE, HUMAN, SUGGEST |
 | SEQ | ARP | MODE (OFF, RIFF, SHAKE, UP, DOWN, UP/DOWN, RANDOM, CHORD), RATE, RANGE, GATE. In SHAKE: MODE, GRAV, SPIN, BOUNCE; MODE, CAGE |
 | TAPE | SEQ | TRACK (T1 to T4), BARS (1 to 32), SPEED (0.5X, 1X, 2X, REV), TRICK (BRAKE, stutters); edit: IN BAR, OUT BAR, SNAP, PITCH; LANE: BAR, ROOT, SCALE, DEG |
 
@@ -163,7 +163,7 @@ Modes of the SEQ page (ARP, then ALGORITHM; or hold EDIT and turn ALGORITHM anyw
 
 ## Chords
 
-**Hold ARP** to open CHORDS. SELECT steps between PADS, LOOP and PLAY.
+**Hold ARP** to open CHORDS. SELECT steps between PADS, LOOP, PLAY and FEEL.
 
 - **MODE:** OFF; PADS, a chord on each of eight keys; MEMORY, a chord you play in; SCALE, chords from the KEYS page's
   root and scale (with CHROM, the major scale); SHAPE, a fixed chord.
@@ -208,6 +208,15 @@ Every note it starts ends when the tape stops, jumps or changes, so a DAW keeps 
 names the chord sounding, TAPE LANE marks each chord bar (P3), and a chord whose root is in the scale gives its bar
 the degree KEY tracks follow, unless the bar has a DEG. STEP ignores the loop. Older firmware loads the tape without
 its chords.
+
+**FEEL.** The fourth subpage. K1 **STYLE** is how the loop plays each chord, and its bass with it: BLOCK holds it for
+the bar; PULSE strikes it again every eighth; UP plays the bass, then the chord's notes from the lowest up a sixteenth
+apart, and holds them; OFFBEAT plays it only between the beats (the second, fourth... eighth of the bar). K2 **HUMAN**
+plays the loop's notes, and a pad's notes after its lowest, up to 25 ms late and up to 30 softer at 100, note by note;
+at 0 they are on the grid. Chord memory and single keys stay as played. K3 **SUGGEST** outlines in gold up to three
+pads that follow the pad in hand well, one for each root, a fifth down first (after C: F, G, A MIN), and blinks their
+keys. Writing a bar with EDIT + a chord key on LOOP also makes that pad the pad in hand. The page draws a bar of the
+style. All three are saved with the settings.
 
 **MIX OUT.** On MIX, SELECT to OUT and turn a track to **MIDI**: it sends everything it plays (keys, arpeggiator,
 STEP, the tape, the chord loop) and makes no sound, and takes no voices. Mute stops STEP's, the tape's and the loop's

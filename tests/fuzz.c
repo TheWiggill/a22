@@ -10,7 +10,7 @@
  *   1. state: saved states that pass the magic and version check but hold any bytes at all (version 5,
  *      and version 4, which is read a table at a time), handed over from an odd address, then played. Whatever a store gives back, h1 has to start.
  *      Its loops carry lane entries with any CHORD, so the chord loop plays (on any CHORDS and BASS tracks, some MIDI
- *      only) while the panel is turned.
+ *      only, in any STYLE and HUMAN) while the panel is turned.
  *   2. panel: every key, button (taps and holds), encoder and MIDI byte in any order and at any
  *      pace, on every instrument and page, with the sound rendered and every frame drawn.
  *   2b. long notes: every algorithm of every instrument with the knobs at their ends and a chord held
@@ -363,8 +363,11 @@ static void part_state(int rounds)
             for (k = 0; k < NTRACK; k++)
                 odd[1 + offsetof(H1State, trk) + (size_t)k * sizeof(Track) + offsetof(Track, rsv)] =
                     below(2) ? (uint8_t)below(2) : (uint8_t)rnd();
-            for (k = 0; k < 3; k++)                          /* the chord loop's: MIDI only, CHORDS, BASS (clamped) */
-                odd[1 + offsetof(H1State, spare) + (size_t)k] = below(3) ? (uint8_t)below(k ? 5 : 16) : (uint8_t)rnd();
+            for (k = 0; k < 6; k++) {                        /* the chord loop's: MIDI only, CHORDS, BASS, STYLE, HUMAN,
+                                                              * SUGGEST (clamped) */
+                static const uint8_t ROOM[6] = {16, 5, 5, 4, 101, 2};
+                odd[1 + offsetof(H1State, spare) + (size_t)k] = below(3) ? (uint8_t)below(ROOM[k]) : (uint8_t)rnd();
+            }
         }
         if (n % 11 == 6 && n % 5 != 4) {                     /* a version 5 state (0.5.0 to 0.8.0): its 2888 bytes */
             odd[1 + 4] = 5;
