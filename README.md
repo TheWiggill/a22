@@ -210,7 +210,8 @@ the degree KEY tracks follow, unless the bar has a DEG. STEP ignores the loop. O
 its chords.
 
 **MIX OUT.** On MIX, SELECT to OUT and turn a track to **MIDI**: it sends everything it plays (keys, arpeggiator,
-STEP, the tape, the chord loop) and makes no sound, and takes no voices; mute still stops both. HOME's top bar says
+STEP, the tape, the chord loop) and makes no sound, and takes no voices. Mute stops STEP's, the tape's and the loop's
+notes on MIDI too; keys and the arpeggiator played on a muted track still go out. HOME's top bar says
 MIDI in gold for such a track, and a key played on it with no computer listening on USB says `MIDI ONLY: NO USB`.
 
 ## Hotkeys

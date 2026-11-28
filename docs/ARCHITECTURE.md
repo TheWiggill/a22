@@ -177,7 +177,8 @@ The flash's data area as A22 uses it:
 bar's first tick + `LEV_TAIL`, flagged `LEV_GLOBAL`, with the ROOT in `d1`, SCALE and DEG in `d2`, and the CHORD in
 `part` (1 to 8 a pad, 9 REST, 0 none; the loader of 0.8.0 and before zeroes it, so an older firmware drops the chords
 and keeps the rest). `lane_build` keeps a copy a bar for the UI and the engine. Once a block `loop_tick` holds the
-chord in force at the playhead, the bar that set it and the CHORDS and BASS tracks against what sounds; on a change the
+chord in force at the playhead, the bar that set it, the lane's ROOT there and the CHORDS and BASS tracks against what
+sounds (GLO's ROOT is not: a knob turned is heard at the next chord); on a change the
 old notes end and the new start, as voices with `seq` 2 (no tape or live off ends them) and MIDI on the tracks'
 channels. The notes sent are kept, and their offs are those, whatever changed since; `tape_release_seq` (stop, the
 loop's wrap, a jump) ends them, and so does the tape leaving PLAY by any path. A MIX OUT MIDI track starts no voice in

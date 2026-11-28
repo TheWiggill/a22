@@ -398,6 +398,24 @@ static void loop_plays(void)
         CHECK(exact(), EDIT[i]);
     }
 
+    fresh();                                     /* PAD 1 on bar 1, the lane's ROOT G on bar 3 */
+    lane(0, 3, 0); lane(2, 0, 7);
+    nmo = 0;
+    tap(H1_BTN_PLAY); go(2500);
+    n = ons_of(1, got);
+    CHECK(n == 6 && got[3] == 55 && got[4] == 59 && got[5] == 62 && mo_n(0x91, 43) == 1,
+          "bar 3's ROOT G moves the chord from bar 1 to G");
+    tap(H1_BTN_PLAY);
+    CHECK(exact(), "and its offs");
+    fresh();                                     /* GLO's ROOT turned under it waits for the next chord */
+    lane(0, 3, 0);
+    nmo = 0;
+    tap(H1_BTN_PLAY); go(500);
+    st.keys[0] = 7; go(2000);
+    CHECK(ons_of(1, got) == 3 && got[0] == 48, "GLO's ROOT turned: the chord from bar 1 is not struck again");
+    tap(H1_BTN_PLAY);
+    CHECK(exact(), "and its offs");
+
     chords4(); st.spare[1] = 4;
     tap(H1_BTN_PLAY); go(1500); tap(H1_BTN_PLAY);
     CHECK(eng_loop_track(0) == -1 && ons_of(1, got) == 0 && ons_of(2, got) == 2 && exact(), "CHORDS OFF: the bass alone");
@@ -654,6 +672,29 @@ static void loop_page(void)
     tap(H1_BTN_PLAY); go(300);
     CHECK(!strncmp(ui_lane_head(), "A MIN . ", 8), "the key line names the chord sounding, A MIN, then its numeral");
     tap(H1_BTN_PLAY);
+
+    for (i = 0; i < 2; i++) {                    /* a bar written while REC is armed, or while overdubbing */
+        uint32_t ln;
+        fresh();
+        lane(0, 3, 0);
+        hold(H1_BTN_ARP); h1_encoder(H1_ENC_SELECT, 1); go(60);
+        h1_encoder(H1_ENC_K1, -1); go(60);
+        CHECK(col_is(H1_ENC_K1, "BAR", "1"), "BAR 1");
+        nmo = 0;
+        if (i) { tap(H1_BTN_PLAY); go(200); }
+        tap(H1_BTN_REC); go(60);
+        h1_button(H1_BTN_EDIT, 1); go(30);
+        h1_key(4, 1); go(200); h1_key(4, 0); go(100);
+        h1_button(H1_BTN_EDIT, 0); go(60);
+        CHECK(eng_lane_get(0, 3) == 2 && mo_n(0x90, -1) == (i ? 6 : 0),
+              i ? "overdubbing: EDIT + key writes the bar, the loop plays it, no pad besides"
+                : "armed: EDIT + key writes the bar, unheard");
+        CHECK(seq().loop_state == (i ? LOOP_DUB : LOOP_ARMED), "and the take neither starts nor ends");
+        if (i) tap(H1_BTN_REC);
+        tap(H1_BTN_PLAY);
+        (void)h1_loop(&ln);
+        CHECK(ln == 12 + 8 && exact(), "the tape holds the lane entry, no pad notes");
+    }
 }
 
 int main(void)

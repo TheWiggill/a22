@@ -801,11 +801,13 @@ SMALL void h1_key(int key, int down)
         if (key_down[key]) return;
         set_asked = 0;
         if (page == PG_CHORD && subpage[PG_CHORD] == 1 && (btn_held & (1u << H1_BTN_EDIT)) && pad_key_of(key) >= 0) {
+            int s = seq.loop_state;
             pad = pad_key_of(key);               /* CHORD LOOP: EDIT + a chord key writes the bar in hand, moves on */
-            btn_fired[H1_BTN_EDIT] = 3;          /* (and plays the pad: the progression heard as it is written) */
-            eng_post_lane(lane_bar, 3, pad);
+            btn_fired[H1_BTN_EDIT] = 3;          /* (and plays the pad: the progression heard as it is written; not */
+            eng_post_lane(lane_bar, 3, pad);     /* into a take, nor into a kit) */
             lane_bar = (uint8_t)((lane_bar + 1) % lane_bars());
             lane_pend = 0;
+            if (s == LOOP_ARMED || s == LOOP_REC || s == LOOP_DUB || pads_drum()) return;
             key_down[key] = KD_PAD;
             key_note[key] = (uint8_t)pad;
             eng_post(EV_PAD_ON, pad);

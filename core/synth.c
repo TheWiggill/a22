@@ -2110,8 +2110,9 @@ static void chord_clear(void)                                /* (the voices are 
 }
 
 /* ---- the chord loop: the lane's CHORD played on the CHORDS and BASS tracks while the tape plays ----------------
- * Once a block (loop_tick) the chord in force at the playhead's bar, the bar that set it and the two tracks are held
- * against what sounds (loop_sig); on a change what sounds ends and the new chord starts, at velocity 100: the pad's
+ * Once a block (loop_tick) the chord in force at the playhead's bar, the bar that set it, the lane's ROOT there (not
+ * GLO's: a knob turned waits for the next chord) and the two tracks are held against what sounds (loop_sig); on a
+ * change what sounds ends and the new chord starts, at velocity 100: the pad's
  * notes in the bar's key, voiced as VOICING says (a mono engine: its root), and the root an octave below on BASS. Its
  * voices are seq 2, so no tape or live off ends them, and nothing of it is recorded. What went out is kept (loop_nt,
  * loop_tk) and its offs are those, whatever the pads, the set or the key are by then. A muted track starts nothing; a
@@ -2122,7 +2123,7 @@ static int loop_nn, loop_ctr = -1;               /* loop_ctr: its last chord's c
 static int32_t loop_sig = -1;                    /* -1: nothing sounds */
 static volatile int loop_show = -1;              /* the chord sounding: its root's pitch class + 16 * type; -1 none */
 
-SMALL int eng_loop_track(int which)              /* spare[1]: 0..3 T1..T4, 4 OFF; spare[2]: 0..2 T2..T4, 3 OFF, 4 T1 */
+int eng_loop_track(int which)              /* spare[1]: 0..3 T1..T4, 4 OFF; spare[2]: 0..2 T2..T4, 3 OFF, 4 T1 */
 {
     return (st.spare[which ? 2 : 1] + (which ? 2 : 1)) % 5 - 1;
 }
@@ -2204,7 +2205,7 @@ static void loop_tick(void)
     c = eng_chord_at(bar, &from);
     ct = eng_loop_track(0);
     bt = eng_loop_track(1);
-    sig = (c + 1) | (from + 1) << 4 | (ct + 1) << 10 | (bt + 1) << 13;
+    sig = (c + 1) | (from + 1) << 4 | (ct + 1) << 10 | (bt + 1) << 13 | (lane_rs[bar] & 15) << 16;
     if (sig == loop_sig) return;
     loop_offs();
     loop_sig = sig;

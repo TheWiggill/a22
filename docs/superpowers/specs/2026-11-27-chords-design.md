@@ -162,7 +162,8 @@ K3 and K4 of PADS are empty outside MODE PADS.
 ![Chord play](../../img/chords/play.png) ![Mix out](../../img/chords/mixout.png)
 
 - **MIDI** (MIX, OUT) makes a track send its notes and make no sound and take no voices. It covers the tape, STEP, the
-  keys, the arpeggiator and the chord loop. Mute still stops both.
+  keys, the arpeggiator and the chord loop. Mute stops STEP's, the tape's and the loop's notes on MIDI too; keys and
+  the arpeggiator played on a muted track still go out.
 - **A silent track says why.** With a MIDI track in hand, HOME's top bar says MIDI in gold where the tempo is. A key
   pressed on it with no computer listening says `MIDI ONLY: NO USB`.
 
