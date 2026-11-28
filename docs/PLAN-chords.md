@@ -27,6 +27,8 @@ adds a RAM buffer.
 |---|---|---|---|---|---|
 | projects, `d4c7016` | 563,856 B | 17,708 B | 9,336 B | 1,144 B | |
 | sprint 1, `2030f09` | 570,624 B | **10,940 B** | 9,224 B | **1,032 B** | 6,768 B flash (5 KB), 112 B SRAM (80 B) |
+| sprint 1 shrunk, `49b6cee` | 567,500 B | 14,064 B | 9,224 B | 1,032 B | non-drawing code built for size: 3,124 B back |
+| sprint 2, `b5ba1da` | 569,656 B | **11,908 B** | 9,112 B | **920 B** | 2,156 B flash (2 KB), 112 B SRAM (100 B) |
 
 ## Rules for every sprint
 
@@ -68,7 +70,7 @@ leave enough room to play over them.
 
 Built 2026-11-28 on branch `chords-edit`, from `chords-pads` (plan:
 [superpowers/plans/2026-11-28-chords-edit.md](superpowers/plans/2026-11-28-chords-edit.md)); its host tests and the
-fuzz pass. Still to do: CI's flash and SRAM line (the flash gate), and the owner's run on the FM-1. Built before
+fuzz pass, and CI's build (sizes above; the flash gate is not passed). Still to do: the owner's run on the FM-1. Built before
 sprint 1's ear check, at the owner's choice.
 
 - [x] **TYPE and INV** on PADS edit the pad in hand, heard on the next press.
@@ -93,6 +95,10 @@ sprint 1's ear check, at the owner's choice.
 short of the 4 KB. Sprint 2 alone leaves about 8.7 KB, so it can go ahead. Sprints 2 and 3 leave about 3.7 KB, so
 cutting all of sprint 4 is not enough by itself. Sprint 1 ran 32% over its estimate; if the others do too (about
 13.2 KB), they do not fit. The owner's choice is open, and is needed before sprint 3.
+
+**After sprint 2 (2026-11-28, CI runs 46133233192 and 46133235735): not passed, by 380 B.** Sprints 3 and 4,
+estimated at 8 KB, would leave 3,716 B of 11,908. Sprint 2 came in 5% over its estimate. SRAM is fine: 920 B over
+the spare against 200 B estimated for both. The owner's choice is due before sprint 3.
 
 ## Sprint 3: the chord loop
 
