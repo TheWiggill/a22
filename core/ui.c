@@ -54,6 +54,8 @@ static const char *const O_VOICING[] = {"CLOSE", "OPEN", "DROP2", "+BASS", "SMOO
  * firmware reads it as OFF) */
 static const char *const O_CHKNOB[]  = {"OFF", "PADS", "MEMORY", "SCALE", "SHAPE"};
 static const uint8_t CH_KNOB[5] = {CHORD_OFF, CHORD_PADS, CHORD_MEMORY, CHORD_SCALE, CHORD_SHAPE};
+static const char *const O_INV[CHORD_MAX] = {"0", "1", "2", "3", "4", "5"};
+static int pad_hand;                             /* the chord pad last pressed, 0..7: TYPE and INV edit it */
 
 /* color per knob K1..K4 (and tracks T1..T4!) */
 static const int KCOL[4] = {GC_BLUE, GC_GREEN, GC_WHITE, GC_ORANGE};
@@ -199,6 +201,12 @@ const ParamDef *page_param(int pg, int i)
             else if (mode == CHORD_SCALE) { dyn_p.max = CHORD_NSCALE - 1; dyn_p.opts = O_CHSCALE; }
             else if (mode == CHORD_SHAPE) { dyn_p.max = CHORD_NSHAPE - 1; dyn_p.opts = O_CHSHAPE; }
             else { dyn_p.opts = O_CHMEM; }
+        } else if (sub == 0 && i >= 2 && mode == CHORD_PADS) {     /* the pad in hand's */
+            ChUser u;
+            eng_pad_get(pad_hand, &u);
+            dyn_p.kind = PK_ENUM;
+            if (i == 2) { dyn_p.name = "TYPE"; dyn_p.max = u.type == CH_MEM ? CH_MEM : CH_MEM - 1; dyn_p.opts = CH_TYPE_NAMES; }
+            else { dyn_p.name = "INV"; dyn_p.max = u.n - 1; dyn_p.opts = O_INV; }
         } else if (sub == 1 && i == 0) {
             dyn_p.name = "VOICING"; dyn_p.kind = PK_ENUM; dyn_p.max = VOICE_SMOOTH; dyn_p.opts = O_VOICING;
         } else if (sub == 1 && i == 1) {
@@ -271,6 +279,12 @@ uint8_t *page_value(int pg, int i)
             return &knob;
         }
         if (sub == 0 && i == 1 && st.chord[0] == CHORD_PADS) return &st.rsv[1];
+        if (sub == 0 && i >= 2 && st.chord[0] == CHORD_PADS) {   /* (copies: set_param stores the pad) */
+            ChUser u;
+            eng_pad_get(pad_hand, &u);
+            knob = i == 2 ? u.type : u.inv;
+            return &knob;
+        }
         if (sub == 0 && i == 1 && (st.chord[0] == CHORD_SCALE || st.chord[0] == CHORD_SHAPE)) return &st.chord[1];
         if (sub == 1 && i < 2) return &st.chord[2 + i];
         empty = 0;
@@ -332,7 +346,6 @@ static int seq_write_was, riff_rec_was;
 static uint32_t enc_ms[H1_NENC];
 enum { KD_NOTE = 1, KD_PAD };                    /* how a key went down: key_note is its note, or its pad */
 static uint8_t key_note[H1_NKEYS], key_down[H1_NKEYS];
-static int pad_hand;                             /* the chord pad last pressed, 0..7 */
 static uint8_t drum_said;                        /* NOT ON DRUMS said since the engine, track or MODE last changed */
 static uint8_t chord_last = CHORD_MEMORY;     /* the mode EDIT + GLO turns chords back on to */
 static uint32_t btn_held, btn_ms[H1_NBTN];
@@ -353,6 +366,26 @@ static int save_asked;                           /* SAVE tapped: the state is wr
 
 static int proj_changed;
 static void mark_dirty(void) { dirty = 1; dirty_ms = now; proj_changed = 1; }
+
+/* a pad edited: back to exactly the set's own, it is not edited (SET asks about none); else the record, then its bit */
+static SMALL void pad_store(int pad, const ChUser *u)
+{
+    ChUser d;
+    const uint8_t *a = (const uint8_t *)u, *b = (const uint8_t *)&d;
+    uint8_t *q = (uint8_t *)&st.pad[pad & 7];
+    int k, same = 1;
+    pad &= 7;
+    ch_pad_default(st.rsv[1], pad, &d);
+    for (k = 0; k < (int)sizeof d; k++) same &= a[k] == b[k];
+    if (same) {
+        st.pad_mask &= (uint8_t)~(1u << pad);
+        for (k = 0; k < (int)sizeof d; k++) q[k] = 0;
+    } else {
+        for (k = 0; k < (int)sizeof d; k++) q[k] = a[k];
+        st.pad_mask |= (uint8_t)(1u << pad);
+    }
+    mark_dirty();
+}
 
 /* ---- string helpers ------------------------------------------------------------------- */
 static char *put_s(char *d, const char *s)
@@ -383,6 +416,14 @@ static int clear_all_answer;             /* its answer, once: 1 kept, 2 cleared 
 int h1_clear_all_asked(void) { return clear_all_asked != 0; }
 SMALL int h1_clear_all_answer(void) { int a = clear_all_answer; clear_all_answer = 0; return a; }
 
+/* NEW SET? TURN AGAIN: SET turned over edited pads only asks, and the question stays up for 3 s. SET turned again
+ * in that time takes the new set and drops the edits, but only after a pause: a click within 0.4 s of the last (one
+ * turn, or a slider dragged) asks again. Anything else keeps them: a key, a button, another knob, another toast. */
+#define NEW_SET_WAIT 3000u
+#define NEW_SET_GAP 400u
+static int set_asked;
+static uint32_t set_ask_ms;
+
 /* DICE (EDIT + LFO / EDIT + ENV, below): the engine and algorithm rolled, -1 for none, and its other knobs */
 static uint32_t dice_rng = 0x2545F491u;
 static int dice_inst = -1, dice_algo, dice_back;
@@ -393,6 +434,7 @@ static SMALL void toast(const char *a, int num, int has_num, const char *b, int 
     char *d = toast_s;
     if (clear_all_asked) clear_all_answer = 1;   /* (the question is no longer on screen: the tape is kept) */
     clear_all_asked = 0;
+    set_asked = 0;
     if (a) d = put_s(d, a);
     if (has_num) d = put_i(d, num);
     if (b) put_s(d, b);
@@ -414,13 +456,17 @@ static int proj_changed = 1, proj_known;         /* the work changed since the l
 static uint32_t proj_gen;                        /* and the tape's generation then */
 static char proj_said[24];
 
-static SMALL void proj_toast(const char *a, int p, const char *b)   /* p -1: no number */
+static SMALL void toast_said(void)                /* the toast showing, said once (h1_proj_said) */
 {
     int i;
-    toast(a, p + 1, p >= 0, b, -1);
     for (i = 0; i < (int)sizeof proj_said - 1 && toast_s[i]; i++)
         proj_said[i] = toast_s[i];
     proj_said[i] = 0;
+}
+static SMALL void proj_toast(const char *a, int p, const char *b)   /* p -1: no number */
+{
+    toast(a, p + 1, p >= 0, b, -1);
+    toast_said();
 }
 
 static SMALL int proj_work_changed(void) { return proj_changed || eng_loop_gen() != proj_gen; }
@@ -721,6 +767,7 @@ SMALL void h1_key(int key, int down)
     if (down) {
         int note, pad;
         if (key_down[key]) return;
+        set_asked = 0;
         pad = pad_of(key);
         if (pad >= 0) {                          /* (picked by the key: never snapped, the octave the chord's) */
             key_down[key] = KD_PAD;
@@ -732,6 +779,7 @@ SMALL void h1_key(int key, int down)
         if (st.chord[0] == CHORD_PADS && pads_drum() && pad_key_of(key) >= 0 && !drum_said) {
             drum_said = 1;                       /* (once: the kick and snare sit on pad keys) */
             toast("NOT ON DRUMS", 0, 0, 0, -1);
+            toast_said();
         }
         note = iclamp(scale_snap(53 + key + 12 * st.octave), 0, 127);
         key_down[key] = KD_NOTE;
@@ -925,6 +973,7 @@ SMALL void h1_button(int btn, int down)
         return;
     }
     if (btn == H1_BTN_EDIT) edit_at = master_raw;
+    set_asked = 0;
     if (btn != H1_BTN_SAVE && btn != H1_BTN_EDIT)
         proj_ask = -1;                           /* (LOAD P? AGAIN: any other button keeps the work) */
     btn_held |= 1u << btn;
@@ -977,6 +1026,24 @@ SMALL void h1_button(int btn, int down)
                 if (key_down[k] == KD_NOTE) notes[n++] = key_note[k];   /* (a pad is no note held) */
             for (k = 1; k < n; k++)
                 for (j = k; j > 0 && notes[j - 1] > notes[j]; j--) { int t = notes[j]; notes[j] = notes[j - 1]; notes[j - 1] = t; }
+            if (n >= 2 && st.chord[0] == CHORD_PADS) {   /* PADS: into the pad in hand, MEMORY left alone */
+                if (pads_drum()) { toast("NOT ON DRUMS", 0, 0, 0, -1); toast_said(); }
+                else {
+                    uint8_t nt[CHORD_MAX];
+                    char tail[20];
+                    int m = 0, root = key_root(eng_key_live());
+                    ChUser u;
+                    for (k = 0; k < n && m < CHORD_MAX; k++)          /* (low to high, each once, six at most) */
+                        if (!m || notes[k] != nt[m - 1]) nt[m++] = (uint8_t)notes[k];
+                    ch_capture(nt, m, root, st.octave, &u);
+                    pad_store(pad_hand, &u);
+                    put_s(put_s(put_s(put_s(tail, " "), O_ROOT[ch_base(u.off, root, 0) % 12]), " "), ch_type_name(u.type));
+                    toast("PAD ", pad_hand + 1, 1, tail, -1);
+                    toast_said();
+                }
+                if (page == PG_CHORD) sync_cols(PG_CHORD);
+                return;
+            }
             if (n >= 2) {
                 int m = 0;
                 for (k = 0; k < n && m < CHORD_MAX; k++)
@@ -1250,6 +1317,28 @@ static APART void set_param(int i, int v)
         mark_dirty();
         return;
     }
+    if (page == PG_CHORD && subpage[PG_CHORD] == 0 && i == 1 && st.chord[0] == CHORD_PADS && st.pad_mask) {
+        int k;
+        if (!set_asked || now - set_ask_ms < NEW_SET_GAP || now - set_ask_ms >= NEW_SET_WAIT) {
+            int again = set_asked;
+            toast("NEW SET? TURN AGAIN", 0, 0, 0, -1);
+            if (!again) toast_said();                /* (said once, not at every click) */
+            set_asked = 1;
+            set_ask_ms = now;
+            return;
+        }
+        set_asked = 0;                           /* (asked and turned again: the edits go) */
+        st.pad_mask = 0;
+        for (k = 0; k < (int)sizeof st.pad; k++) ((uint8_t *)st.pad)[k] = 0;
+    }
+    if (page == PG_CHORD && subpage[PG_CHORD] == 0 && i >= 2 && st.chord[0] == CHORD_PADS) {   /* TYPE, INV */
+        ChUser u;
+        eng_pad_get(pad_hand, &u);
+        if (i == 3) u.inv = (uint8_t)v;
+        else if (v < CH_MEM) ch_set_type(&u, v);
+        pad_store(pad_hand, &u);
+        return;
+    }
     *q = (uint8_t)v;
     if (page == PG_GLO && subpage[PG_GLO] == 1 && i == 3 && !v) eng_post(EV_UNLATCH, 0);
     if (page == PG_ARP && i == 0) sync_cols(PG_ARP);
@@ -1262,6 +1351,7 @@ SMALL void h1_encoder(int enc, int d)
 {
     if (!d || enc < 0 || enc >= H1_NENC) return;
     clear_all_keep();
+    if (page != PG_CHORD || enc != H1_ENC_K2) set_asked = 0;
     switch (enc) {
     case H1_ENC_PRESET:
         if (btn_held & (1u << H1_BTN_EDIT)) {
@@ -1376,6 +1466,7 @@ SMALL void h1_control_set(int enc, int v)
 {
     if (enc < 0 || enc >= H1_NENC) return;
     clear_all_keep();
+    if (page != PG_CHORD || enc != H1_ENC_K2) set_asked = 0;
     switch (enc) {
     case H1_ENC_PRESET: set_instrument(iclamp(v, 0, NINST - 1)); break;
     case H1_ENC_ALGO:
@@ -2133,8 +2224,12 @@ static void chord_card(int pad, int root, int dim)
     static const char *const KEYN[8] = {"F", "G", "A", "B", "C", "D", "E", "F"};
     int set = st.rsv[1] < NCHSET ? st.rsv[1] : 0, held = key_down[SNAP_KEYS[pad]] == KD_PAD, hand = pad == pad_hand;
     char num[9];
-    int kind = ch_pad_numeral(set, pad, num), band = kind == CH_NUM_BORROWED ? GC_ORANGE : GC_BLUE;
+    ChUser u;
+    int kind, band;
     f32 x = 6.0f + (f32)(pad % 4) * 58.0f, y = 45.0f + (f32)(pad / 4) * 63.0f;
+    eng_pad_get(pad, &u);                                    /* (the one in force: edited, or the set's) */
+    kind = ch_numeral(CH_SETS[set].minor, &u, num);
+    band = kind == CH_NUM_BORROWED ? GC_ORANGE : GC_BLUE;
     g_dim(dim ? 0.35f : 1.0f);
     if (held)      { g_color(band);     g_rect(x, y, 54.0f, 59.0f, 0.30f); }
     else if (hand) { g_color(GC_WHITE); g_rect(x, y, 54.0f, 59.0f, 0.14f); }
@@ -2146,8 +2241,10 @@ static void chord_card(int pad, int root, int dim)
     g_color(GC_SLATE);
     g_text(x + 4.0f, y + 6.0f, KEYN[pad], 7.0f, 1.0f, 0.8f, 0);
     g_color(GC_WHITE);
-    fit_text(x + 27.0f, y + 11.0f, O_ROOT[ch_pad_pc(set, pad, root)], 17.0f, 38.0f, 1.0f);
-    fit_text(x + 27.0f, y + 33.0f, CH_TYPES[CH_SETS[set].pad[pad].type].name, 9.0f, 48.0f, 0.95f);
+    fit_text(x + 27.0f, y + 11.0f, O_ROOT[ch_base(u.off, root, 0) % 12], 17.0f, 38.0f, 1.0f);
+    fit_text(x + 27.0f, y + 33.0f, ch_type_name(u.type), 9.0f, 48.0f, 0.95f);
+    if (st.pad_mask & (1u << pad)) { g_color(GC_GOLD); g_disc(x + 47.0f, y + 9.0f, 2.2f, 1.0f); }   /* edited */
+    g_color(GC_WHITE);
     g_color(GC_SLATE);
     fit_text(x + 27.0f, y + 47.0f, num, 7.5f, 48.0f, 0.95f);
     if (kind == CH_NUM_MINOR) {
@@ -2217,7 +2314,7 @@ static void draw_chord_play(void)
         return;
     }
     if (eng_chord_pad(&pc, &type))                           /* (as it sounded, whatever is set now) */
-        put_s(put_s(put_s(name, O_ROOT[pc]), " "), CH_TYPES[type].name);
+        put_s(put_s(put_s(name, O_ROOT[pc]), " "), ch_type_name(type));
     else
         put_s(name, O_ROOT[note[0] % 12]);
     list[0] = 0;
@@ -2439,6 +2536,12 @@ void ui_frame(uint32_t now_ms)
     if (lane_pend) lane_pend--;
     name_t += dt; page_t += dt; toast_t += dt; vol_t += dt; ring_t += dt; ring_up += dt;
     if (clear_all_asked) toast_t = 0.0f;         /* CLEAR ALL? stays up until it is answered */
+    if (set_asked) {                             /* NEW SET? stays up while it can be answered */
+        if (now - set_ask_ms >= NEW_SET_WAIT) {
+            set_asked = 0;
+            toast_t = 0.95f;                     /* (unanswered: it fades now, with the time to answer) */
+        } else toast_t = 0.0f;
+    }
     {   /* the engine wrote what the state saves (a step, a riff, a snapshot): saved as a setting is */
         static uint32_t saved_seen;
         uint32_t sn = eng_saved_n();
@@ -2540,6 +2643,8 @@ SMALL void ui_init(void)
     ring_t = 9.0f;
     dice_inst = -1;
     drum_said = 0;
+    pad_hand = 0;
+    set_asked = 0;
 }
 
 /* ---- dirty-tile presentation (60 MHz SPI DMA) ----------------------------------------- */

@@ -17,7 +17,7 @@ core/          the whole firmware: portable C99, single-precision float, no libc
   inst_*.c       one file per engine: its sound and its picture, side by side (inst_wave.c is WAVE and CYCLE)
   plunk_data.c   the recorded drum hits KIT layers in and SKINS is made of (tools/samples/drums.py writes it)
   wave_data.c    WAVE's eight banks (tools/gen_wavetables.py writes it)
-  wave_akwf.c    CYCLE's four banks of AKWF single cycles (tools/akwf.py writes it)
+  wave_akwf.c    CYCLE's three banks of AKWF single cycles (tools/akwf.py writes it)
 port/rfm1/     the core as an .rfm1 (WebAssembly behind the fm1core ABI) for the FM-1 browser simulator
 port/host/     a script runner that writes images and WAVs: where art is tuned and tests run
 app/           the device, on fm1-base (base/, a submodule): built by ./build.sh
@@ -222,6 +222,9 @@ Any other version or size is refused and the settings start as new; the tape is 
 `tests/state.c` loads a state written by 0.4.0's own core (`tests/state_v4.bin`) and compares every table.
 
 Two bytes that were spare are used since: `rsv[0]` is the step pattern's key, and `rsv[1]` the chord pads' set.
+Version 6 appends to version 5: `pad[8]` (`ChUser`, ten bytes each: root offset, type, inversion, notes), `pad_mask`
+(bit p: pad p is edited) and 15 spare bytes kept for the chord loop and feel. A version 5 state loads with no pad
+edited; an edited pad out of range is dropped on load.
 MODE PADS and VOICING SMOOTH are new values of `chord[0]` and `chord[2]`; older firmware reads them as OFF and
 CLOSE.
 
@@ -248,7 +251,7 @@ as it is; the firmware build does not run the scripts.
   delay line and no RAM. `docs/SAMPLES.md` lists every hit and where it came from.
 - **WAVE's banks** (`core/wave_data.c`): eight banks of fifteen waves, each at six band-limited levels
   an octave apart, from `tools/gen_wavetables.py`.
-- **CYCLE's banks** (`core/wave_akwf.c`, about 64 KB): four banks of fifteen single cycles from
+- **CYCLE's banks** (`core/wave_akwf.c`, about 48 KB): three banks of fifteen single cycles from
   Adventure Kid Waveforms (CC0), picked and phase-aligned by `tools/akwf.py`. `docs/WAVETABLES.md`
   says which.
 

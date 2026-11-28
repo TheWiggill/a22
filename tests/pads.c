@@ -2,6 +2,7 @@
  * worked as a hand would, what is played counted on MIDI out and in the voices.
  *
  *   sets        every pad of every set in all twelve roots: in range, ascending, named, numbered
+ *   records     a pad as a record: its notes and inversions; capture of every type in every inversion, and MEM
  *   play        MODE PADS: the eight white keys from the lowest F play the set's chords; every note-off matches,
  *               whatever changes while a key is held; MIDI in, SAVE, FX, MONO and drums
  *   latch       HOLD latches pads; HUSH and a state load leave nothing sounding
@@ -11,7 +12,11 @@
  *   controls    the CHORDS page: hold ARP, its two subpages' columns, EDIT + GLO, GLO without CHORD
  *   screen      the eight cards drawn, the held pad alone lit, the last chord's notes, the buttons' lights
  *   hold_mid    HOLD switched on under a held pad or key: it is latched, and ends as a latched one does
- *   last_name   the last chord's name stays the one that sounded */
+ *   last_name   the last chord's name stays the one that sounded
+ *   edited      a pad a player edited plays its own notes, through ROOT, MONO, VOICING and an edit under it
+ *   edit_cols   CHORDS' TYPE and INV edit the pad in hand; back to the set's own is not edited; the card marked
+ *   capture     MODE PADS: EDIT + GLO stores the keys held in the pad in hand, named; MEMORY left alone; drums
+ *   new_set     SET over edited pads asks NEW SET? TURN AGAIN; a key, button, knob or three seconds keep them */
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -390,12 +395,219 @@ static void last_name(void)                       /* CHORD PLAY names the chord 
     chord(CHORD_SHAPE, 0, 0, 0); key(7, 60);
     CHECK(!eng_chord_pad(&pc, &type), "a one-key chord after it is no pad's");
     fresh(); pads_on(10); h1_control_set(H1_ENC_PRESET, 7); go(60); key(0, 60);
-    CHECK(eng_chord_pad(&pc, &type) && pc == 0 && !strcmp(CH_TYPES[type].name, "MIN9"), "MONO: the pad's name");
+    CHECK(eng_chord_pad(&pc, &type) && pc == 0 && !strcmp(ch_type_name(type), "MIN9"), "MONO: the pad's name");
+}
+
+static void sort(int *v, int n)
+{
+    int i, j;
+    for (i = 1; i < n; i++)
+        for (j = i; j > 0 && v[j - 1] > v[j]; j--) { int t = v[j]; v[j] = v[j - 1]; v[j - 1] = t; }
+}
+static int pcs(const int *nt, int n) { int i, m = 0; for (i = 0; i < n; i++) m |= 1 << (nt[i] % 12); return m; }
+static void records(void)                       /* a pad as a record: its notes, names, numerals, capture */
+{
+    ChUser u;
+    int nt[CHORD_MAX], want[CHORD_MAX], n, t, r, k, i, m;
+    uint8_t note[CHORD_MAX];
+    char num[9];
+    ch_pad_default(10, 0, &u);                          /* LOFI 2, pad 1: C MIN9 */
+    CHECK(u.off == 0 && u.n == 5 && u.inv == 0 && !strcmp(ch_type_name(u.type), "MIN9"), "the set's pad as a record");
+    CHECK(ch_user_notes(&u, 0, 0, nt) == 5 && nt[0] == 48 && nt[4] == 62, "its notes");
+    u.inv = 1; ch_user_notes(&u, 0, 0, nt);
+    CHECK(nt[0] == 51 && nt[3] == 60 && nt[4] == 62, "INV 1: the lowest note an octave up");
+    CHECK(!strcmp(ch_type_name(CH_MEM), "MEM") && !strcmp(ch_type_name(200), "MEM"), "no type: MEM");
+    for (t = 0; t < NCHTYPE; t++)
+        for (r = 0; r < 12; r++) {
+            for (m = 0; m < 5 && CH_TYPES[t].iv[m] >= 0; m++) {}
+            for (k = 0; k < m; k++) {                    /* every inversion, as hands would hold it */
+                for (i = 0; i < m; i++) want[i] = 60 + r + CH_TYPES[t].iv[i] + (i < k ? 12 : 0);
+                sort(want, m);
+                for (i = 0; i < m; i++) note[i] = (uint8_t)want[i];
+                ch_capture(note, m, 0, 0, &u);
+                n = ch_user_notes(&u, 0, 0, nt);
+                CHECK(u.type < CH_MEM && u.inv == 0, "a known type");
+                CHECK(n == m && !memcmp(nt, want, (size_t)m * sizeof nt[0]), "plays as captured");
+                CHECK(pcs(nt, n) == pcs(want, m), "the same pitch classes");
+                if (!k) CHECK(u.type == t && u.off == r, "root position: named exactly");
+            }
+        }
+    note[0] = 57; note[1] = 60; note[2] = 64; note[3] = 67; ch_capture(note, 4, 0, 0, &u);
+    CHECK(u.off == 9 && !strcmp(ch_type_name(u.type), "MIN7"), "A lowest: A MIN7, not C 6");
+    note[0] = 60; note[1] = 61; note[2] = 62; ch_capture(note, 3, 0, 0, &u);
+    CHECK(u.type == CH_MEM && u.off == 0 && ch_user_notes(&u, 0, 0, nt) == 3 && nt[2] == 62, "unknown: MEM");
+    CHECK(ch_user_notes(&u, 2, 1, nt) == 3 && nt[0] == 74, "ROOT and OCT move it");
+    ch_capture(note, 3, 2, 0, &u);
+    CHECK(u.off == 10 && ch_user_notes(&u, 2, 0, nt) == 3 && nt[0] == 60, "captured in D: the same notes in D");
+    note[0] = 72; note[1] = 75; note[2] = 79; ch_capture(note, 3, 0, 0, &u);
+    CHECK(ch_numeral(0, &u, num) == CH_NUM_MINOR && !strcmp(num, "I"), "a minor chord captured an octave up: I");
+    note[0] = 61; ch_capture(note, 1, 0, 0, &u);
+    CHECK(u.type == CH_MEM && u.n == 1 && u.off == 1 && ch_user_notes(&u, 0, 0, nt) == 1 && nt[0] == 61, "one note: MEM");
+}
+
+static void edited(void)                        /* a pad a player edited plays its own record */
+{
+    static const ChUser R = {1, CH_MEM, 0, 3, {0, 6, 13, 0, 0, 0}};
+    static const int E[3] = {49, 55, 62}, E2[3] = {51, 57, 64}, ROOT[1] = {49}, C[3] = {48, 52, 55};
+    int pc = -1, type = -1;
+    fresh(); pads_on(0); st.pad[0] = R; st.pad_mask = 1;
+    down(0); CHECK(only(E, 3) && gated() == 3, "an edited pad plays its own notes");
+    up(0); CHECK(offs_are(E, 3) && matched(), "and ends them");
+    CHECK(eng_chord_pad(&pc, &type) && pc == 1 && type == CH_MEM, "named as it sounded: C# MEM");
+    fresh(); pads_on(0); st.pad[0] = R; st.pad_mask = 1; st.keys[0] = 2; key(0, 60);
+    CHECK(only(E2, 3), "ROOT moves it");
+    fresh(); pads_on(0); st.pad[0] = R; st.pad_mask = 1; h1_control_set(H1_ENC_PRESET, 7); go(60); key(0, 60);
+    CHECK(only(ROOT, 1), "MONO: its root");
+    fresh(); chord(CHORD_PADS, 0, 1, 0); st.pad[0] = R; st.pad_mask = 1; key(0, 60);
+    CHECK(ons == 3 && on_n[49] == 1 && on_n[62] == 1 && on_n[67] == 1, "OPEN voices it too");
+    fresh(); chord(CHORD_PADS, 0, 3, 0); st.pad[0] = R; st.pad[0].inv = 1; st.pad_mask = 1; key(0, 60);
+    CHECK(ons == 4 && on_n[37] == 1 && on_n[55] == 1 && on_n[61] == 1 && on_n[62] == 1,
+          "+BASS: the root under an inversion");
+    fresh(); pads_on(0); st.pad[0] = R; st.pad_mask = 1; down(0);
+    st.pad[0].iv[1] = 4; st.pad_mask = 0; up(0);
+    CHECK(offs_are(E, 3) && matched(), "edited while held: the release ends what the press started");
+    clear(); key(0, 60); CHECK(only(C, 3), "bit cleared: the set's chord again");
+    fresh(); pads_on(0); st.pad[0] = R; st.pad_mask = 1; key(0, 60);
+    hold(H1_BTN_ARP); turn(H1_ENC_SELECT, 1); go(600);
+    CHECK(inked(10, 22, 220, 24) > 100, "CHORD PLAY names a captured pad");
+}
+
+static void edit_cols(void)                     /* CHORDS' TYPE and INV edit the pad in hand */
+{
+    static const ChUser MEMPAD = {1, CH_MEM, 0, 3, {0, 6, 13, 0, 0, 0}};
+    static const int MIN_[3] = {48, 51, 55}, INV1[3] = {52, 55, 60};
+    static uint8_t buf[sizeof(H1State)];
+    ChUser u;
+    uint32_t size, before;
+    fresh(); pads_on(0); hold(H1_BTN_ARP);
+    CHECK(col(H1_ENC_K3, "TYPE", "MAJ") && col(H1_ENC_K4, "INV", "0"), "TYPE and INV of the pad in hand");
+    key(4, 60); CHECK(col(H1_ENC_K3, "TYPE", "MIN"), "they follow the pad pressed");
+    key(0, 60);
+    turn(H1_ENC_K3, 1); CHECK(col(H1_ENC_K3, "TYPE", "MIN") && st.pad_mask == 1, "K3: the pad's type");
+    clear(); key(0, 60); CHECK(only(MIN_, 3), "and it plays");
+    turn(H1_ENC_K3, -1); CHECK(st.pad_mask == 0, "back to the set's own: not edited");
+    turn(H1_ENC_K4, 1); clear(); key(0, 60); CHECK(only(INV1, 3) && st.pad_mask == 1, "K4: the inversion");
+    turn(H1_ENC_K4, 5); CHECK(col(H1_ENC_K4, "INV", "2"), "no further than its notes");
+    turn(H1_ENC_K4, -5); CHECK(st.pad_mask == 0, "and back");
+    clear(); down(0); turn(H1_ENC_K3, 3); turn(H1_ENC_K4, 1); up(0);
+    CHECK(matched(), "edited while held: its release ends it");
+
+    fresh(); pads_on(0); st.pad[0] = MEMPAD; st.pad_mask = 1; hold(H1_BTN_ARP);
+    CHECK(col(H1_ENC_K3, "TYPE", "MEM"), "a captured pad reads MEM");
+    turn(H1_ENC_K3, -1); eng_pad_get(0, &u);
+    CHECK(col(H1_ENC_K3, "TYPE", "MIN11") && u.n == 5 && u.off == 1, "turned away: a type's notes, the root kept");
+    turn(H1_ENC_K3, 1); CHECK(col(H1_ENC_K3, "TYPE", "MIN11"), "and MEM is not a type to turn to");
+
+    fresh(); chord(CHORD_OFF, 0, 0, 0); hold(H1_BTN_ARP);
+    CHECK(col(H1_ENC_K3, "", 0) && col(H1_ENC_K4, "", 0), "MODE OFF: no TYPE or INV");
+    chord(CHORD_SCALE, 0, 0, 0); go(60);
+    CHECK(col(H1_ENC_K3, "", 0) && col(H1_ENC_K4, "", 0), "nor in SCALE");
+    fresh(); pads_on(0); key(4, 60);
+    { const void *src = h1_state(&size); memcpy(buf, src, size); }
+    CHECK(h1_state_load(buf, size) == 0, "the state loads");
+    hold(H1_BTN_ARP); CHECK(col(H1_ENC_K3, "TYPE", "MAJ"), "after a load the pad in hand is pad 1");
+
+    fresh(); pads_on(0); hold(H1_BTN_ARP); go(600);
+    before = drawn(6, 45, 54, 59);
+    ch_pad_default(0, 0, &u); st.pad[0] = u; st.pad[0].inv = 1; st.pad_mask = 1; go(600);
+    CHECK(drawn(6, 45, 54, 59) != before, "an edited pad's card is marked");
+}
+
+static void grab(const int *keys, int n)            /* hold the keys, EDIT + GLO, let them go */
+{
+    int i;
+    for (i = 0; i < n; i++) h1_key(keys[i], 1);
+    go(60); edit_glo();
+    for (i = 0; i < n; i++) h1_key(keys[i], 0);
+    go(200);
+}
+static void capture(void)                       /* MODE PADS: EDIT + GLO stores the keys held in the pad in hand */
+{
+    static const int FS[3] = {54, 58, 61}, TRI[3] = {1, 5, 8}, WITH_PAD[4] = {0, 1, 5, 8}, ODD[3] = {1, 3, 5},
+                     SEVEN[7] = {1, 3, 5, 8, 10, 13, 15}, OCTAVE[2] = {1, 13}, ONE_KEY[1] = {1};
+    uint8_t mem[CHORD_MAX], mem_n;
+    ChUser u;
+    int i;
+    fresh(); pads_on(0); st.chord_mem[1] = 3; st.chord_n = 3;        /* (MEMORY's chord: a minor one) */
+    memcpy(mem, st.chord_mem, sizeof mem); mem_n = st.chord_n;
+    for (i = 0; i < 3; i++) h1_key(TRI[i], 1);
+    go(60); edit_glo();
+    CHECK(!strcmp(h1_toast_now(), "PAD 1 F# MAJ"), "PAD 1 F# MAJ");
+    for (i = 0; i < 3; i++) h1_key(TRI[i], 0);
+    go(200);
+    CHECK(st.chord[0] == CHORD_PADS && st.pad_mask == 1, "into pad 1, MODE still PADS");
+    CHECK(!memcmp(mem, st.chord_mem, sizeof mem) && st.chord_n == mem_n, "MEMORY's chord left alone");
+    clear(); key(0, 60); CHECK(only(FS, 3) && matched(), "pad 1 plays it");
+
+    fresh(); pads_on(0); key(2, 60); grab(TRI, 3);
+    CHECK(st.pad_mask == 2, "the pad in hand: pad 2");
+    fresh(); pads_on(0); grab(WITH_PAD, 4);
+    eng_pad_get(0, &u); CHECK(u.n == 3 && u.type == 0 && u.off == 6 && matched(), "a pad key held with them is not taken");
+    fresh(); pads_on(0); grab(ODD, 3);
+    eng_pad_get(0, &u); CHECK(u.type == CH_MEM && u.n == 3, "no type matches: MEM");
+    fresh(); pads_on(0); grab(SEVEN, 7);
+    eng_pad_get(0, &u); CHECK(u.n == CHORD_MAX, "seven keys: the lowest six");
+    fresh(); pads_on(0); grab(OCTAVE, 2);
+    eng_pad_get(0, &u); CHECK(u.n == 2 && u.type == CH_MEM, "an octave: two notes, MEM");
+    fresh(); pads_on(0); grab(ONE_KEY, 1);
+    CHECK(st.chord[0] == CHORD_OFF && st.pad_mask == 0, "one key: chords off, as before");
+    fresh(); pads_on(0); h1_control_set(H1_ENC_PRESET, INST_KIT); go(60); grab(TRI, 3);
+    CHECK(st.chord[0] == CHORD_PADS && st.pad_mask == 0 && st.chord_n == mem_n, "KIT: nothing taken");
+    fresh(); pads_on(0); h1_control_set(H1_ENC_PRESET, INST_KIT); go(60);
+    for (i = 0; i < 3; i++) h1_key(TRI[i], 1);
+    go(60); edit_glo(); CHECK(!strcmp(h1_toast_now(), "NOT ON DRUMS"), "and says so");
+    for (i = 0; i < 3; i++) h1_key(TRI[i], 0);
+    go(200);
+
+    fresh(); pads_on(0); tap(H1_BTN_REC);           /* the keys record as played; the capture sends nothing */
+    for (i = 0; i < 3; i++) h1_key(TRI[i], 1);
+    go(100); clear(); edit_glo();
+    CHECK(ons == 0 && offs == 0 && gated() == 3, "capture while recording: the keys sound on, nothing else is sent");
+    for (i = 0; i < 3; i++) h1_key(TRI[i], 0);
+    go(200); CHECK(offs == 3, "and end when let go");
+}
+
+static int asked(void) { return !strcmp(h1_toast_now(), "NEW SET? TURN AGAIN"); }
+static void new_set(void)                       /* SET over edited pads asks first */
+{
+    static const uint8_t none[sizeof(ChUser)];
+    int i;
+    fresh(); pads_on(0); hold(H1_BTN_ARP);
+    turn(H1_ENC_K2, 1); CHECK(st.rsv[1] == 1 && !asked(), "no pad edited: SET turns at once");
+    turn(H1_ENC_K3, 1); CHECK(st.pad_mask == 1, "a pad edited");
+    turn(H1_ENC_K2, 1); CHECK(st.rsv[1] == 1 && st.pad_mask == 1 && asked(), "edited: SET asks first");
+    go(500); turn(H1_ENC_K2, 1);
+    CHECK(st.rsv[1] == 2 && st.pad_mask == 0 && !memcmp(&st.pad[0], none, sizeof none), "turned again: the new set");
+
+    turn(H1_ENC_K3, 1);                             /* one turn of several clicks, a frame apart, as the FM-1 sends it */
+    for (i = 0; i < 6; i++) { h1_encoder(H1_ENC_K2, 1); go(16); }
+    CHECK(st.rsv[1] == 2 && st.pad_mask == 1 && asked(), "a fast turn only asks: it does not answer itself");
+    go(2000); CHECK(asked(), "the question stays up while it can be answered");
+    turn(H1_ENC_K2, 1); CHECK(st.rsv[1] == 3 && st.pad_mask == 0, "and answered in time, it takes");
+
+    turn(H1_ENC_K3, 1);
+    turn(H1_ENC_K2, 1); key(1, 60); go(500); turn(H1_ENC_K2, 1);
+    CHECK(st.rsv[1] == 3 && st.pad_mask == 1 && asked(), "a key keeps the pads: it asks again");
+    go(500); tap(H1_BTN_EDIT); go(500); turn(H1_ENC_K2, 1);       /* (EDIT's tap puts up no toast) */
+    CHECK(st.rsv[1] == 3 && st.pad_mask == 1 && asked(), "so does a button");
+    go(500); turn(H1_ENC_K4, 1); go(500); turn(H1_ENC_K2, 1);
+    CHECK(st.rsv[1] == 3 && st.pad_mask == 1 && asked(), "and another knob");
+    go(3400); CHECK(!asked(), "unanswered, the question fades when its time is up");
+    turn(H1_ENC_K2, 1); CHECK(st.rsv[1] == 3 && st.pad_mask == 1 && asked(), "and the next turn asks again");
+
+    go(3100);
+    h1_control_set(H1_ENC_K2, 5); go(500); CHECK(st.rsv[1] == 3 && asked(), "a slider asks too");
+    h1_control_set(H1_ENC_K3, 2); go(500); h1_control_set(H1_ENC_K2, 5); go(60);
+    CHECK(st.rsv[1] == 3 && st.pad_mask == 1 && asked(), "another slider keeps the pads");
+    for (i = 6; i < 10; i++) { h1_control_set(H1_ENC_K2, i); go(16); }
+    CHECK(st.rsv[1] == 3 && st.pad_mask == 1, "a slider dragged only asks");
+    go(500); h1_control_set(H1_ENC_K2, 5); go(60); CHECK(st.rsv[1] == 5 && st.pad_mask == 0, "and set again in time, it takes");
 }
 
 int main(void)
 {
     sets();
+    records();
     play();
     latch();
     sequencers();
@@ -405,6 +617,10 @@ int main(void)
     screen();
     hold_mid();
     last_name();
+    edited();
+    edit_cols();
+    capture();
+    new_set();
     printf("pads: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

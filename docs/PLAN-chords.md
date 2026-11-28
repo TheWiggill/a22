@@ -27,6 +27,8 @@ adds a RAM buffer.
 |---|---|---|---|---|---|
 | projects, `d4c7016` | 563,856 B | 17,708 B | 9,336 B | 1,144 B | |
 | sprint 1, `2030f09` | 570,624 B | **10,940 B** | 9,224 B | **1,032 B** | 6,768 B flash (5 KB), 112 B SRAM (80 B) |
+| sprint 1 shrunk, `49b6cee` | 567,500 B | 14,064 B | 9,224 B | 1,032 B | non-drawing code built for size: 3,124 B back |
+| sprint 2, `b5ba1da` | 569,656 B | **11,908 B** | 9,112 B | **920 B** | 2,156 B flash (2 KB), 112 B SRAM (100 B) |
 
 ## Rules for every sprint
 
@@ -66,16 +68,21 @@ leave enough room to play over them.
 
 ## Sprint 2: your own chords
 
-- [ ] **TYPE and INV** on PADS edit the pad in hand, heard on the next press.
-- [ ] **Capture:** hold keys beside the pads and press EDIT + GLO to store them in the pad in hand, named when the
+Built 2026-11-28 on branch `chords-edit`, from `chords-pads` (plan:
+[superpowers/plans/2026-11-28-chords-edit.md](superpowers/plans/2026-11-28-chords-edit.md)); its host tests and the
+fuzz pass, and CI's build (sizes above; the flash gate is not passed). Still to do: the owner's run on the FM-1. Built before
+sprint 1's ear check, at the owner's choice.
+
+- [x] **TYPE and INV** on PADS edit the pad in hand, heard on the next press.
+- [x] **Capture:** hold keys beside the pads and press EDIT + GLO to store them in the pad in hand, named when the
       notes match a known type, MEM when not.
-- [ ] **State version 6:** the eight pads, with bytes reserved for the loop's tracks, MIDI only, STYLE, HUMAN and
+- [x] **State version 6:** the eight pads, with bytes reserved for the loop's tracks, MIDI only, STYLE, HUMAN and
       SUGGEST so sprints 3 and 4 need no further version. Version 5 and 4 states load; project records still fit their slot (the
       build check).
-- [ ] **NEW SET? TURN AGAIN** when SET would replace edited pads.
-- [ ] **Tests:** a 0.7.x state and a project saved before this sprint load; edits survive a restart and a project
+- [x] **NEW SET? TURN AGAIN** when SET would replace edited pads.
+- [x] **Tests:** a 0.7.x state and a project saved before this sprint load; edits survive a restart and a project
       save and load; capture of every known type in every inversion.
-- [ ] **Docs:** that firmware older than this cannot read the new settings (it starts with its defaults).
+- [x] **Docs:** that firmware older than this cannot read the new settings (it starts with its defaults).
 
 ## Flash gate (after every sprint; expected before sprint 3)
 
@@ -88,6 +95,14 @@ leave enough room to play over them.
 short of the 4 KB. Sprint 2 alone leaves about 8.7 KB, so it can go ahead. Sprints 2 and 3 leave about 3.7 KB, so
 cutting all of sprint 4 is not enough by itself. Sprint 1 ran 32% over its estimate; if the others do too (about
 13.2 KB), they do not fit. The owner's choice is open, and is needed before sprint 3.
+
+**After sprint 2 (2026-11-28, CI runs 46133233192 and 46133235735): not passed, by 380 B.** Sprints 3 and 4,
+estimated at 8 KB, would leave 3,716 B of 11,908. Sprint 2 came in 5% over its estimate. SRAM is fine: 920 B over
+the spare against 200 B estimated for both. The owner's choice is due before sprint 3.
+
+**The owner's choice (2026-11-28): CYCLE's KEYS bank goes** (16.5 KB of data; its two places become STR+RD and
+STEP-S+R, STRING and REED blended). Expected about 28 KB free afterwards, to be read from CI's next build of
+`chords-edit`: the gate is then passed with room for an overrun.
 
 ## Sprint 3: the chord loop
 

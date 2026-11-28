@@ -30,7 +30,7 @@ static const f32 algo_gain[][NALGO] = {
     /* 9 PERC      */ {1.12f, 1.32f, 1.14f, 1.38f, 2.10f, 1.10f, 1.14f, 1.92f},
     /* 10 WAVE     */ {0.47f, 0.50f, 0.52f, 1.08f, 0.49f, 0.54f, 0.52f, 0.48f},
     /* 11 CHIP     */ {0.50f, 0.53f, 0.39f, 0.55f, 0.50f, 0.52f, 1.10f, 0.58f},
-    /* 12 CYCLE    */ {0.484f, 0.467f, 0.465f, 0.480f, 0.477f, 0.461f, 0.460f, 0.473f},
+    /* 12 CYCLE    */ {0.484f, 0.467f, 0.476f, 0.480f, 0.477f, 0.461f, 0.469f, 0.473f},   /* (the blends: STRING's and REED's mean) */
     /* 13 SKINS    */ {1.040f, 0.875f, 1.308f, 0.854f, 0.927f, 0.788f, 1.166f, 0.797f},
 };
 typedef char a22_gain_rows[sizeof algo_gain / sizeof algo_gain[0] == NINST ? 1 : -1];
@@ -1909,18 +1909,34 @@ static int chord_build(int root, uint8_t *out)
     return chord_voice(nt, n, root - 12, out);
 }
 
-static int pad_build(int pad, uint8_t *out)                  /* a pad's chord, from the set, in the key in force */
+void eng_pad_get(int pad, ChUser *out)             /* (the cards draw it: not SMALL) */
 {
-    int nt[CHORD_MAX + 1], p[5], i, m = 1, root = key_root(eng_key_live());
-    int n = ch_pad_notes(st.rsv[1], pad, root, st.octave, p);
-    if (insts[cur_i]->mono) {
-        out[0] = (uint8_t)iclamp(p[0], 0, 127);
-        ch_keep(out, 1);
-    } else {
-        for (i = 0; i < n; i++) nt[i] = p[i];
-        m = chord_voice(nt, n, p[0] - 12, out);
+    pad &= 7;
+    if (!(st.pad_mask & (1u << pad))) {
+        ch_pad_default(st.rsv[1], pad, out);
+        return;
     }
-    ch_last_pad = ch_pad_pc(st.rsv[1], pad, root) + 16 * CH_SETS[st.rsv[1] < NCHSET ? st.rsv[1] : 0].pad[pad & 7].type;
+    *out = st.pad[pad];                                      /* (the panel may be writing it: held in range) */
+    if (out->off > 11) out->off = 0;
+    if (out->type > CH_MEM) out->type = CH_MEM;
+    if (out->n < 1) out->n = 1;
+    if (out->n > CHORD_MAX) out->n = CHORD_MAX;
+    if (out->inv >= out->n) out->inv = (uint8_t)(out->n - 1);
+}
+
+static int pad_build(int pad, uint8_t *out)       /* a pad's chord, the one in force, in the key in force */
+{
+    int nt[CHORD_MAX + 1], n, m = 1, root = key_root(eng_key_live()), base;
+    ChUser u;
+    eng_pad_get(pad, &u);
+    n = ch_user_notes(&u, root, st.octave, nt);
+    base = ch_base(u.off, root, st.octave);                  /* (its root, whatever the inversion) */
+    if (insts[cur_i]->mono) {
+        out[0] = (uint8_t)iclamp(base, 0, 127);
+        ch_keep(out, 1);
+    } else
+        m = chord_voice(nt, n, base - 12, out);
+    ch_last_pad = ch_base(u.off, root, 0) % 12 + 16 * u.type;
     return m;
 }
 
