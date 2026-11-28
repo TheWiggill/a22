@@ -2006,10 +2006,31 @@ static int pad_build(int pad, uint8_t *out)       /* a pad's chord, the one in f
     return m;
 }
 
-static void ch_on(const ChSlot *c, int i)
+/* HUMAN (spare[4], 0..100): a note up to HUMAN x 0.25 ms late and up to HUMAN x 0.3 softer, picked anew a note; at 0
+ * nothing is drawn, so nothing moves */
+static uint32_t feel_rng = 0x5EED1234u;
+static SMALL int feel_rand(int n)                /* 0..n-1 (n > 0) */
+{
+    feel_rng ^= feel_rng << 13;
+    feel_rng ^= feel_rng >> 17;
+    feel_rng ^= feel_rng << 5;
+    return (int)(feel_rng % (uint32_t)n);
+}
+static SMALL uint32_t human_late(void)           /* in blocks */
+{
+    int h = st.spare[4];
+    return h ? (uint32_t)((f32)feel_rand(h + 1) * 0.00025f / ((f32)CTRL * ISR) + 0.5f) : 0u;
+}
+static SMALL int human_vel(int vel)
+{
+    int h = st.spare[4];
+    return h ? iclamp(vel - feel_rand(h * 3 / 10 + 1), 1, 127) : vel;
+}
+
+static void ch_on(const ChSlot *c, int i)        /* (a pad's notes past its lowest: HUMAN's velocity) */
 {
     int n = c->note[i];
-    if (ch_cnt[n]++ == 0) eff_note(n, 1, c->vel, c->midi);
+    if (ch_cnt[n]++ == 0) eff_note(n, 1, c->pad && i ? human_vel(c->vel) : c->vel, c->midi);
     if (!ch_cnt[n]) ch_cnt[n] = 255;
 }
 
@@ -2033,13 +2054,13 @@ static ChSlot *ch_free(void)
 }
 
 static void ch_start(ChSlot *c)                              /* its notes: the lowest now, the rest as STRUM says */
-{
+{                                                            /* (and a pad's as HUMAN says too) */
     uint32_t gap = (uint32_t)((f32)st.chord[3] * 0.0006f / ((f32)CTRL * ISR) + 0.5f);   /* 0..60 ms, in blocks */
     int i;
     c->sent = 0;
     for (i = 0; i < c->n; i++) {
-        c->due[i] = blkno + gap * (uint32_t)i;
-        if (i == 0 || !gap) {
+        c->due[i] = blkno + gap * (uint32_t)i + (c->pad && i ? human_late() : 0u);
+        if (c->due[i] == blkno) {
             c->sent |= (uint8_t)(1u << i);
             ch_on(c, i);
         }
@@ -2195,10 +2216,10 @@ static SMALL void loop_strike(int pad, int bar, int ct, int bt, uint32_t six)
     ChUser u;
     eng_pad_get(pad, &u);
     base = ch_base(u.off, root, st.octave);
-    if (six && bt >= 0) loop_add(bt, base - 12, blkno, 100);   /* (UP: the bass first, even on the chord's track) */
-    if (ct >= 0) {
+    if (six && bt >= 0) loop_add(bt, base - 12, blkno + human_late(), human_vel(100));   /* (UP: the bass first, */
+    if (ct >= 0) {                                                                       /* even on its track) */
         if (insts[PART_INST(loop_part(ct))]->mono)
-            loop_add(ct, base, blkno + six, 100);
+            loop_add(ct, base, blkno + six + human_late(), human_vel(100));
         else {                                   /* (chord_voice keeps what the keys played, for the screen: kept) */
             for (i = 0; i < CHORD_MAX; i++) last[i] = ch_last[i];
             ch_ctr = loop_ctr;
@@ -2208,10 +2229,11 @@ static SMALL void loop_strike(int pad, int bar, int ct, int bt, uint32_t six)
             for (i = 0; i < CHORD_MAX; i++) ch_last[i] = last[i];
             ch_last_n = last_n;
             ch_last_pad = last_pad;
-            for (i = 0; i < n; i++) loop_add(ct, out[i], blkno + six * (uint32_t)(six ? i + 1 : 0), 100);
+            for (i = 0; i < n; i++)
+                loop_add(ct, out[i], blkno + six * (uint32_t)(six ? i + 1 : 0) + human_late(), human_vel(100));
         }
     }
-    if (!six && bt >= 0) loop_add(bt, base - 12, blkno, 100);
+    if (!six && bt >= 0) loop_add(bt, base - 12, blkno + human_late(), human_vel(100));
     loop_show = loop_name(pad, bar);
 }
 /* STYLE (spare[3]): BLOCK holds the chord the bar; PULSE and OFFBEAT add the eighth the playhead is in to what is
@@ -3164,6 +3186,7 @@ SMALL void eng_init(uint32_t sample_rate)
     fx_init(SR);
     eng_rng = 0x2F6E2B1u;
     lfo_rng = 0x1F0C1F0Cu;
+    feel_rng = 0x5EED1234u;
     blkno = 16;
     run_time = blk_time = 0.0f;
     stamp_ctr = 0;

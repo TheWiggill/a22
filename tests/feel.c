@@ -5,6 +5,8 @@
  *   golden       STYLE BLOCK at HUMAN 0 sends sprint 3's MIDI out, to the byte and the millisecond
  *   styles       PULSE strikes every eighth, UP rolls the chord up after the bass, OFFBEAT plays between the beats
  *                (7/8 too); in every style each off before the next on of its pitch, and every tape change ends it all
+ *   human        HUMAN: the loop's notes a little late and soft, each off still matched, at a fast PULSE too; a pad's
+ *                lowest note on time, the rest late and soft, a pad let go at once ends clean; chord memory untouched
  */
 #include "loop_harness.h"
 
@@ -151,11 +153,85 @@ static void styles(void)
         }
 }
 
+/* ---- HUMAN ---- */
+static int vel_range(int ch, int *lo, int *hi)   /* note-ons on CH: how many, the lowest and highest velocity */
+{
+    int i, n = 0;
+    *lo = 127; *hi = 0;
+    for (i = 0; i < nmo; i++)
+        if (mo[i][0] == (uint8_t)(0x90 | (ch - 1)) && mo[i][2]) {
+            n++;
+            if (mo[i][2] < *lo) *lo = mo[i][2];
+            if (mo[i][2] > *hi) *hi = mo[i][2];
+        }
+    return n;
+}
+static int spread(int ch, int from, int n)       /* ms between the first and last of N note-ons on CH from the FROMth */
+{
+    int i, k = 0, t0 = -1, t1 = -1;
+    for (i = 0; i < nmo; i++)
+        if (mo[i][0] == (uint8_t)(0x90 | (ch - 1)) && mo[i][2] && k++ >= from) {
+            if (t0 < 0) t0 = (int)mo_ms[i];
+            t1 = (int)mo_ms[i];
+            if (k >= from + n) break;
+        }
+    return t1 - t0;
+}
+static void human(void)
+{
+    int lo, hi, n, b, late = 0, wide = 0;
+
+    chords4(); st.spare[4] = 100;                /* the loop, two passes */
+    tap(H1_BTN_PLAY); go(7800); tap(H1_BTN_PLAY);
+    n = vel_range(1, &lo, &hi);
+    CHECK(n == 24 && lo >= 70 && hi <= 100 && lo < 95, "HUMAN 100: the loop's chords at 70 to 100, not all at 100");
+    n = vel_range(2, &lo, &hi);
+    CHECK(n == 8 && lo >= 70 && hi <= 100, "and its bass");
+    for (b = 0; b < 8; b++) {                    /* each bar's three chord notes: within 25 ms (a frame or two here) */
+        int w = spread(1, b * 3, 3);
+        if (w > 0) late = 1;
+        if (w > 45) wide = 1;
+    }
+    CHECK(late && !wide, "the chord's notes a little apart, never more than HUMAN allows");
+    CHECK(restruck_clean() && exact() && gated() == 0, "HUMAN 100: every on has its off");
+
+    chords4(); st.spare[4] = 100; st.spare[3] = 1; st.glo[0] = 300;   /* PULSE at 300 BPM: an eighth 100 ms */
+    tap(H1_BTN_PLAY); go(3000); tap(H1_BTN_PLAY); go(100);
+    CHECK(restruck_clean() && exact() && gated() == 0, "HUMAN 100, PULSE at 300: no note on past its own off");
+
+    fresh(); st.chord[0] = CHORD_PADS; st.spare[4] = 100;   /* a pad by hand */
+    eng_post(EV_PAD_ON, 0); go(1);
+    n = vel_range(1, &lo, &hi);
+    CHECK(n == 1 && mo[0][1] == 48, "a pad at HUMAN 100: its lowest note at once");
+    go(100);
+    b = mo[0][2];
+    n = vel_range(1, &lo, &hi);
+    CHECK(n == 3 && hi == b && lo >= b - 30 && lo < b, "the rest late, softer by up to 30");
+    eng_post(EV_PAD_OFF, 0); go(100);
+    CHECK(exact(), "let go: every on has its off");
+    for (b = 0; b < 20; b++) { eng_post(EV_PAD_ON, 0); go(1); eng_post(EV_PAD_OFF, 0); go(40); }
+    CHECK(exact() && gated() == 0, "let go at once, twenty times: what went out ends, nothing after");
+
+    fresh(); st.chord[0] = CHORD_PADS;           /* HUMAN 0: as before */
+    eng_post(EV_PAD_ON, 0); go(1);
+    n = vel_range(1, &lo, &hi);
+    CHECK(n == 3 && lo == hi, "a pad at HUMAN 0: its notes at once, at one velocity");
+    eng_post(EV_PAD_OFF, 0); go(60);
+
+    fresh(); st.chord[0] = CHORD_MEMORY; st.spare[4] = 100;   /* chord memory: HUMAN leaves it alone */
+    h1_key(7, 1); go(1);
+    n = vel_range(1, &lo, &hi);
+    CHECK(n >= 2 && lo == hi, "MEMORY at HUMAN 100: its notes at once, at one velocity");
+    h1_key(7, 0); go(60);
+    CHECK(exact(), "and their offs");
+}
+
 int main(void)
 {
     feel_page();
     golden();
     styles();
+    human();
     printf("feel: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
