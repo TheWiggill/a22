@@ -375,8 +375,8 @@ static void voice_on_ex(int note, int part, int trk, int seq, int vel)
     const Blk *b;
     f32 was_l, was_r;
     int i, j, inst = PART_INST(part), mono = insts[inst]->mono, legato = 0;
-    if (note < 0 || note > 127 || !part_ok((uint32_t)part))
-        return;
+    if (note < 0 || note > 127 || !part_ok((uint32_t)part) || (st.spare[0] >> (trk & 3) & 1u))
+        return;                                  /* (MIX OUT MIDI: the track sends its notes and sounds none) */
     /* monophonic legato priority (e.g. MONO) */
     if (mono) {
         for (i = 0; i < NVOICE && !v; i++)

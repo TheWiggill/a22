@@ -7,7 +7,10 @@
  *   loop_plays   the chords and the bass on their tracks and channels, a bar each, every on with its off whatever ends
  *                or moves the tape; CHORDS and BASS tracks and OFF, mute, a drum engine, MONO, VOICING, a live key on
  *                a pitch the loop holds; nothing of it recorded
+ *   midi_only    MIX OUT's MIDI: the keys, the arpeggiator, STEP, the tape and the loop send on such a track and
+ *                start no voice, the others sound; the column, the state, HOME's tag, MIDI ONLY: NO USB said once
  */
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include "../core/internal.h"
@@ -465,11 +468,121 @@ static void loop_plays(void)
     CHECK(ln == 12 + 8 * 6, "REC over the loop: the tape holds its four entries and the key's on and off, no chord");
 }
 
+/* ---- MIX OUT: a track that sends MIDI and stays silent ---- */
+static uint32_t drawn(int x, int y, int w, int h)      /* the pixels there, as one number */
+{
+    int i, j;
+    uint32_t sum = 2166136261u;
+    for (j = y; j < y + h; j++)
+        for (i = x; i < x + w; i++) sum = (sum ^ (uint32_t)h1_framebuffer()[j * H1_W + i]) * 16777619u;
+    return sum;
+}
+static int gold(int x, int y, int w, int h)      /* pixels there inked in gold (a pixel: its colour << 5 | ink) */
+{
+    int i, j, n = 0;
+    for (j = y; j < y + h; j++)
+        for (i = x; i < x + w; i++) {
+            uint8_t p = h1_framebuffer()[j * H1_W + i];
+            n += (p >> 5) == GC_GOLD && (p & 31);
+        }
+    return n;
+}
+static int col_is(int enc, const char *name, const char *text)
+{
+    const char *n = "", *t = "";
+    h1_control(enc, 0, 0, &n, &t);
+    return !strcmp(n, name) && (!text || !strcmp(t, text));
+}
+static void midi_only(void)
+{
+    uint32_t n, a;
+    const uint8_t *s;
+    fresh(); st.spare[0] = 1;                    /* T1 MIDI only */
+    h1_key(7, 1); go(100);
+    CHECK(mo_n(0x90, 60) == 1 && gated() == 0, "a key on T1: its MIDI, no voice");
+    h1_key(7, 0); go(60);
+    CHECK(exact(), "and its off");
+
+    fresh(); st.spare[0] = 1; st.ip[st.inst].arp[0] = ARP_UP;
+    h1_key(7, 1); h1_key(11, 1); go(600);
+    CHECK(mo_n(0x90, -1) >= 3 && gated() == 0, "the arpeggiator on T1: its MIDI, no voice");
+    h1_key(7, 0); h1_key(11, 0); go(300);
+    st.ip[st.inst].arp[0] = ARP_OFF;
+
+    fresh(); st.spare[0] = 1; st.seq[0] = SEQ_STEP;
+    st.glo[0] = 40;                              /* (a step of 319 ms: it still sounds after the tap) */
+    st.steps[0][0] = 61; st.step_trk[0][0] = 0;
+    tap(H1_BTN_PLAY);
+    CHECK(mo_n(0x90, 60) >= 1 && gated() == 0, "STEP on T1: its MIDI, no voice");
+    tap(H1_BTN_PLAY);
+
+    fresh(); st.spare[0] = 1; nbl = 0;           /* the tape: T1's note and T2's */
+    b_ev(0, 60, 1, 100, C_MAJ, 0, PART(0, 0)); b_ev(0, 62, 1, 100, C_MAJ, 1, PART(1, 0));
+    b_ev(300, 60, 0, 0, C_MAJ, 0, PART(0, 0)); b_ev(300, 62, 0, 0, C_MAJ, 1, PART(1, 0));
+    CHECK(b_load() == 0, "a tape with a note on T1 and T2");
+    tap(H1_BTN_PLAY); go(150);
+    CHECK(mo_n(0x90, 60) == 1 && mo_n(0x91, 62) == 1 && voices_on(0, -1) == 0 && voices_on(1, 62) == 1,
+          "the tape: T1 sends, T2 sounds and sends");
+    tap(H1_BTN_PLAY);
+
+    chords4(); st.spare[0] = 1;
+    tap(H1_BTN_PLAY); go(500);
+    CHECK(mo_n(0x90, -1) == 3 && voices_on(0, -1) == 0 && voices_on(1, 36) == 1, "the loop: T1's chord over MIDI, T2's bass sounds");
+    tap(H1_BTN_PLAY);
+    CHECK(exact(), "and their offs");
+
+    fresh();                                     /* turned to MIDI while a key sounds */
+    h1_key(7, 1); go(100);
+    CHECK(gated() == 1, "a key sounds");
+    st.spare[0] = 1; h1_key(7, 0); go(60);
+    CHECK(gated() == 0 && exact(), "OUT turned to MIDI: it ends at its off");
+
+    fresh();                                     /* MIX OUT */
+    tap(H1_BTN_SEL);
+    h1_encoder(H1_ENC_SELECT, -1); go(60);
+    CHECK(col_is(H1_ENC_SELECT, "SUBPAGE", "6 MIX OUT") && col_is(H1_ENC_K1, "T1", "SOUND"), "MIX OUT: T1 SOUND");
+    h1_encoder(H1_ENC_K1, 1); go(60);
+    s = (const uint8_t *)h1_state(&n);
+    CHECK(col_is(H1_ENC_K1, "T1", "MIDI") && st.spare[0] == 1 && (s[offsetof(H1State, spare)] & 1),
+          "turned: T1 MIDI, saved in the state");
+    h1_encoder(H1_ENC_K2, 1); go(60); h1_encoder(H1_ENC_K2, -1); go(60);
+    CHECK(st.spare[0] == 1 && col_is(H1_ENC_K2, "T2", "SOUND"), "T2 there and back: SOUND");
+
+    fresh();                                     /* nothing listening */
+    tap(H1_BTN_HOME); go(100);
+    a = drawn(150, 3, 76, 18);
+    CHECK(gold(150, 3, 76, 18) == 0, "HOME: the tempo, not in gold");
+    st.spare[0] = 1; go(100);
+    CHECK(drawn(150, 3, 76, 18) != a && gold(150, 3, 76, 18) > 20, "HOME: MIDI in gold where the tempo was");
+    (void)h1_proj_said();
+    h1_midi_listening(0);
+    h1_key(7, 1); go(60); h1_key(7, 0); go(60);
+    CHECK(!strcmp(h1_toast_now(), "MIDI ONLY: NO USB") && !strcmp(h1_proj_said(), "MIDI ONLY: NO USB"),
+          "a key with nothing listening: MIDI ONLY: NO USB, said");
+    go(3000);
+    h1_key(7, 1); go(60); h1_key(7, 0); go(60);
+    CHECK(!h1_toast_now()[0] && !h1_proj_said()[0], "said once");
+    tap(H1_BTN_SEL); h1_encoder(H1_ENC_SELECT, -1); go(60);
+    h1_encoder(H1_ENC_K1, -1); go(60); h1_encoder(H1_ENC_K1, 1); go(60);
+    h1_key(7, 1); go(60); h1_key(7, 0); go(60);
+    CHECK(!strcmp(h1_toast_now(), "MIDI ONLY: NO USB"), "its OUT turned: said again");
+    fresh(); st.spare[0] = 1; go(1500);          /* (a new start, nothing said, the last toast gone) */
+    h1_midi_listening(1);
+    h1_key(7, 1); go(60); h1_key(7, 0); go(60);
+    CHECK(!h1_toast_now()[0], "listening: no toast");
+    fresh(); go(1500);
+    h1_midi_listening(0);
+    h1_key(7, 1); go(60); h1_key(7, 0); go(60);
+    CHECK(strcmp(h1_toast_now(), "MIDI ONLY: NO USB") != 0, "a SOUND track: no toast");
+    h1_midi_listening(1);
+}
+
 int main(void)
 {
     empty_tape();
     chord_field();
     loop_plays();
+    midi_only();
     printf("loop: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

@@ -173,6 +173,9 @@ int h1_edit_held(void);                          /* 1 while EDIT is held (SELECT
 int h1_punch(void);                              /* the punch the hand holds, 1-8, else 0 */
 const char *h1_punch_name(int p);                /* "BRAKE", "ST 1/8" .. "GATE" ("" for none) */
 const char *h1_toast_now(void);                  /* the toast showing, "" when none */
+void h1_midi_listening(int on);                  /* the port, once a frame: 1 while something listens on USB MIDI (until
+                                                 * called: listening). A key on a MIDI-only track (MIX OUT) with none
+                                                 * says MIDI ONLY: NO USB */
 int h1_clear_all_asked(void);                    /* 1 while CLEAR ALL? waits for its answer */
 int h1_clear_all_answer(void);                   /* its answer, once: 1 kept, 2 cleared, else 0 */
 int h1_layers(void);                             /* always 1 in A22: recorded notes keep their engine (h1's LAYERS) */

@@ -36,6 +36,7 @@ static const char *const O_LSCALE[]  = {"-", "CHROM", "MAJOR", "MINOR", "PENTA",
 static const char *const O_LDEG[]    = {"-", "I", "II", "III", "IV", "V", "VI", "VII"};
 static const char *const O_KEYF[]    = {"OFF", "ON"};          /* MIX KEY: a track follows ROOT and SCALE */
 static const char *const O_DRUM[]    = {"DRUM"};               /* (a drum engine never does) */
+static const char *const O_OUT[]     = {"SOUND", "MIDI"};      /* MIX OUT: a track sounds, or only sends MIDI */
 static const char *const O_BARS[]    = {"1", "2", "4", "8", "16", "32"};
 static const char *const O_QUANT[]   = {"FREE", "1/16", "1/8"};
 static const char *const O_SEQMODE[] = {"TAPE", "STEP"};
@@ -101,7 +102,7 @@ static int arp_sub(void)   { return arp_shake() && subpage[PG_ARP] == 1; }
 SMALL int ui_subpage(void) { return page == PG_ARP ? arp_sub() : subpage[page]; }
 
 /* MIX's subpage names: drawn as its title, and spoken as SELECT turns to it */
-static const char *const MIX_SUBT[5] = {"MIX VOL", "MIX PAN", "FX SEND", "MASTER", "KEY"};
+static const char *const MIX_SUBT[6] = {"MIX VOL", "MIX PAN", "FX SEND", "MASTER", "KEY", "MIX OUT"};
 
 /* LANE (TAPE's third subpage): BAR is the cursor, a UI value that is not saved. The three fields are a mirror of the
  * cursor bar's entry (0 for a dash, else the engine's value + 1): a turn posts to the engine, which writes the tape
@@ -125,7 +126,7 @@ static int page_nsub(int pg)
 {
     switch (pg) {
     case PG_ARP: return arp_shake() ? 2 : 1;   /* SHAKE: 0 MODE GRAV SPIN BOUNCE, 1 MODE CAGE */
-    case PG_MIX: return 5;   /* 0 VOL, 1 PAN, 2 FX SEND, 3 MASTER EQ/DRIVE, 4 KEY */
+    case PG_MIX: return 6;   /* 0 VOL, 1 PAN, 2 FX SEND, 3 MASTER EQ/DRIVE, 4 KEY, 5 OUT */
     case PG_ENV: return 2;   /* 0 AMP ADSR, 1 MOD ENV */
     case PG_GLO: return 2;   /* 0 GLOBAL, 1 KEYS */
     case PG_CHORD: return 2; /* 0 PADS, 1 PLAY */
@@ -164,7 +165,10 @@ const ParamDef *page_param(int pg, int i)
     }
     if (pg == PG_MIX) {
         dyn_p.min = 0; dyn_p.max = 100; dyn_p.kind = PK_PCT; dyn_p.opts = 0;
-        if (sub == 4) {                          /* KEY: T1..T4, ON or OFF; a drum track's says DRUM */
+        if (sub == 5) {                          /* OUT: T1..T4, SOUND or MIDI */
+            dyn_p.name = O_TRK[i];
+            dyn_p.kind = PK_ENUM; dyn_p.show_off = 0; dyn_p.max = 1; dyn_p.opts = O_OUT;
+        } else if (sub == 4) {                   /* KEY: T1..T4, ON or OFF; a drum track's says DRUM */
             dyn_p.name = O_TRK[i];
             dyn_p.kind = PK_ENUM; dyn_p.show_off = 0;
             if (key_drum_trk(i)) { dyn_p.max = 0; dyn_p.opts = O_DRUM; }
@@ -261,6 +265,11 @@ uint8_t *page_value(int pg, int i)
         if (sub == 0) return &st.trk[i].vol;
         if (sub == 1) return &st.trk[i].pan;
         if (sub == 2) return &st.trk[i].send;
+        if (sub == 5) {                          /* (a bit of spare[0] a track: set_param writes it) */
+            static uint8_t out;
+            out = (uint8_t)(st.spare[0] >> i & 1u);
+            return &out;
+        }
         if (sub == 4) {
             static uint8_t none;
             if (key_drum_trk(i)) { none = 0; return &none; }
@@ -347,6 +356,9 @@ static uint32_t enc_ms[H1_NENC];
 enum { KD_NOTE = 1, KD_PAD };                    /* how a key went down: key_note is its note, or its pad */
 static uint8_t key_note[H1_NKEYS], key_down[H1_NKEYS];
 static uint8_t drum_said;                        /* NOT ON DRUMS said since the engine, track or MODE last changed */
+static uint8_t midi_said;                        /* MIDI ONLY: NO USB said since the track or its OUT last changed */
+static uint8_t midi_listen = 1;                  /* something listens on USB MIDI (the port says, h1_midi_listening) */
+void h1_midi_listening(int on) { midi_listen = on != 0; }
 static uint8_t chord_last = CHORD_MEMORY;     /* the mode EDIT + GLO turns chords back on to */
 static uint32_t btn_held, btn_ms[H1_NBTN];
 static uint8_t btn_fired[H1_NBTN];
@@ -647,7 +659,7 @@ static APART void set_instrument(int i)
 static SMALL void set_track(int t)
 {
     t = (t % NTRACK + NTRACK) % NTRACK;
-    drum_said = 0;
+    drum_said = midi_said = 0;
     st.track = (uint8_t)t;
     /* (the engine keeps the outgoing track's engine and algorithm, and brings the new one's, in that order:
      * changing st.inst here first had the outgoing track keep the incoming one's) */
@@ -768,6 +780,11 @@ SMALL void h1_key(int key, int down)
         int note, pad;
         if (key_down[key]) return;
         set_asked = 0;
+        if ((st.spare[0] >> st.track & 1u) && !midi_listen && !midi_said) {
+            midi_said = 1;                       /* (MIX OUT MIDI with no computer: silent, and why) */
+            toast("MIDI ONLY: NO USB", 0, 0, 0, -1);
+            toast_said();
+        }
         pad = pad_of(key);
         if (pad >= 0) {                          /* (picked by the key: never snapped, the octave the chord's) */
             key_down[key] = KD_PAD;
@@ -1339,6 +1356,12 @@ static APART void set_param(int i, int v)
         pad_store(pad_hand, &u);
         return;
     }
+    if (page == PG_MIX && subpage[PG_MIX] == 5) {   /* OUT: track i's bit */
+        st.spare[0] ^= (uint8_t)(1u << i);
+        if (i == st.track) midi_said = 0;
+        mark_dirty();
+        return;
+    }
     *q = (uint8_t)v;
     if (page == PG_GLO && subpage[PG_GLO] == 1 && i == 3 && !v) eng_post(EV_UNLATCH, 0);
     if (page == PG_ARP && i == 0) sync_cols(PG_ARP);
@@ -1438,7 +1461,7 @@ SMALL int h1_control(int enc, int *lo, int *hi, const char **name, const char **
         } else {
             v = ui_subpage(); a = 0; b = page_nsub(page) - 1; nm = "SUBPAGE";
             d = put_i(d, v + 1);
-            if (page == PG_MIX && v < 5) put_s(put_s(d, " "), MIX_SUBT[v]);
+            if (page == PG_MIX && v < 6) put_s(put_s(d, " "), MIX_SUBT[v]);
             if (page == PG_SEQ && v == 2 && st.seq[0] == SEQ_TAPE) put_s(put_s(d, " "), "LANE");
             if (page == PG_CHORD) put_s(put_s(d, " "), v ? "PLAY" : "PADS");
         }
@@ -1523,6 +1546,7 @@ static void build_palette(void)
 }
 
 /* ---- UI Chrome Drawing ----------------------------------------------------------- */
+static uint8_t topbar_gold;                      /* the right tag in gold: HOME's MIDI (MIX OUT) */
 static void draw_topbar(const char *left_tag, const char *title, const char *right_tag)
 {
     /* Dark top chrome bar */
@@ -1543,8 +1567,8 @@ static void draw_topbar(const char *left_tag, const char *title, const char *rig
         g_text(34.0f, 12.5f - sz * 0.5f, title, sz, maxf(1.3f, sz * 0.15f), 1.0f, 0);
     }
 
-    /* Right status tag (BPM / FX / Algo) */
-    g_color(GC_SLATE);
+    /* Right status tag (BPM / FX / Algo; HOME's MIDI in gold) */
+    g_color(topbar_gold ? GC_GOLD : GC_SLATE);
     g_text(224.0f, 8.0f, right_tag, 9.0f, 1.3f, 0.9f, 2);
 
     /* REC / PLAY indicator dot at far right */
@@ -1825,7 +1849,35 @@ static void draw_mix_page(void)
 {
     int sub = subpage[PG_MIX], i;
     char buf[16];
-    draw_topbar(O_TRK[st.track], MIX_SUBT[sub < 5 ? sub : 0], sub == 3 ? "EQ+DRV" : (sub == 4 ? "FOLLOW" : "4-TRK"));
+    draw_topbar(O_TRK[st.track], MIX_SUBT[sub < 6 ? sub : 0],
+                sub == 3 ? "EQ+DRV" : (sub == 4 ? "FOLLOW" : (sub == 5 ? "6/6" : "4-TRK")));
+
+    if (sub == 5) {                              /* each track sounds, or only sends MIDI */
+        for (i = 0; i < NTRACK; i++) {
+            f32 cx = 30.0f + (f32)i * 60.0f;
+            int midi = (int)(st.spare[0] >> i & 1u), on = i == st.track;
+            g_color(KCOL[i]);
+            g_box(cx - 22.0f, 40.0f, 44.0f, 110.0f, on ? 1.8f : 1.0f, on ? 1.0f : 0.5f);
+            if (midi) {                          /* an arrow: it goes out */
+                g_line(cx, 124.0f, cx, 70.0f, 4.0f, 1.0f);
+                g_line(cx - 12.0f, 82.0f, cx, 68.0f, 4.0f, 1.0f);
+                g_line(cx + 12.0f, 82.0f, cx, 68.0f, 4.0f, 1.0f);
+            } else {                             /* a speaker */
+                g_rect(cx - 12.0f, 88.0f, 7.0f, 16.0f, 0.9f);
+                g_line(cx - 5.0f, 88.0f, cx + 9.0f, 76.0f, 2.4f, 1.0f);
+                g_line(cx - 5.0f, 104.0f, cx + 9.0f, 116.0f, 2.4f, 1.0f);
+                g_line(cx + 9.0f, 76.0f, cx + 9.0f, 116.0f, 2.4f, 1.0f);
+            }
+            fit_text(cx, 160.0f, O_OUT[midi], 12.0f, 56.0f, on ? 1.0f : 0.85f);
+            g_color(GC_SLATE);
+            fit_text(cx, 180.0f, insts[st.trk[i].inst < NINST ? st.trk[i].inst : 0]->name, 8.0f, 56.0f, 0.85f);
+            fit_text(cx, 196.0f, O_TRK[i], 9.0f, 40.0f, on ? 1.0f : 0.6f);
+        }
+        g_color(GC_SLATE);
+        fit_text(120.0f, 216.0f, "MIDI: SENDS, STAYS SILENT", 9.0f, 220.0f, 0.8f);
+        g_color(GC_WHITE);
+        return;
+    }
 
     if (sub == 4) {                              /* each track follows ROOT and SCALE, or not */
         g_color(GC_SLATE);
@@ -2559,7 +2611,9 @@ void ui_frame(uint32_t now_ms)
 
     if (page == PG_HOME) {
         char right[20];
-        put_s(put_i(right, st.glo[0]), " BPM");
+        topbar_gold = (uint8_t)(st.spare[0] >> st.track & 1u);   /* (a MIDI-only track: why it is silent) */
+        if (topbar_gold) put_s(right, "MIDI");
+        else put_s(put_i(right, st.glo[0]), " BPM");
         {   /* the picture is the track in hand's: its level and its scope, not the whole jam's (the top bar's meter
              * keeps the mix) */
             f32 mix_level = vis.level;
@@ -2577,6 +2631,7 @@ void ui_frame(uint32_t now_ms)
             char hdr[28];
             put_s(put_s(put_s(hdr, insts[st.inst]->name), " "), insts[st.inst]->algo[st.ip[st.inst].algo & 7]);
             draw_topbar(O_TRK[st.track], hdr, right);
+            topbar_gold = 0;
         }
         draw_hud();
         draw_seq_mark();
@@ -2642,7 +2697,7 @@ SMALL void ui_init(void)
     glob_held = master_raw = -1;
     ring_t = 9.0f;
     dice_inst = -1;
-    drum_said = 0;
+    drum_said = midi_said = 0;
     pad_hand = 0;
     set_asked = 0;
 }
