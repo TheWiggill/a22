@@ -5,7 +5,7 @@
 #define WT_N 256                 /* samples a cycle at level 0 */
 #define WT_H 48                  /* harmonics at level 0; level k keeps WT_H >> k */
 #define WT_BANKS 8
-#define AK_BANKS 4               /* CYCLE's: STRING, REED, KEYS, VOICE (AKWF cycles) */
+#define AK_BANKS 3               /* CYCLE's: STRING, REED, VOICE (AKWF cycles; KEYS taken out for flash) */
 #define WT_WAVES 15              /* a bank: eight main waves (the even places) and seven between */
 #define WT_LEVELS 6
 #define WT_STRIDE 550            /* samples a wave over all its levels */

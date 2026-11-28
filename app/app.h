@@ -4,6 +4,17 @@
 #include "plat.h"
 
 #define APP_NAME "A22"
+/* the companion's files (fm1.toml companion = true): project1.a22 to project4.a22, each a project's record as its slot holds
+ * it (app.c: a header page, the state, the loop). Read in place; a write goes into a free slot and counts at commit,
+ * once its header and body check; busy while the tape plays, a take goes in, or a project saves or loads */
+#define APP_FILES
+int app_file(uint32_t i, plat_file_info_t *f);
+int app_file_read(uint32_t i, uint32_t off, uint8_t *dst, uint32_t n);
+int app_file_begin(uint32_t i, uint32_t size);
+int app_file_write(uint32_t i, uint32_t off, const uint8_t *src, uint32_t n);
+int app_file_commit(uint32_t i, uint32_t size, uint32_t crc);
+int app_file_delete(uint32_t i);
+int app_file_busy(void);
 #define APP_SPLASH                       /* no paper splash: the screen stays the bezel's black until the */
 void app_splash(void);                   /* instrument comes up */
 #define APP_SPLASH_RGB RGB(0, 0, 0)
@@ -12,6 +23,13 @@ void app_splash(void);                   /* instrument comes up */
 #define APP_CANVAS_PX (240u * 48u)
 #define APP_BLOCK 256u                   /* frames per audio block: 5.8 ms */
 #define APP_USB_HOST_NAME                /* the USB host reads a keyboard's name, to show when it connects */
+/* a 4 KiB erase (the store's saves, the tape's ring) in windows of about 1 ms with the interrupts and the sound on
+ * between them (fm1-base device/main_fm1.c data_erase, felucca-bsp fl_erase4k_sliced), instead of one window of
+ * about 18 ms with the sound silenced: SAVE and the ring's erase no longer leave an audio half unrendered. A flash
+ * part that ignores the suspend is waited out in one window as before (plat_flash_held counts those: PERF's HELD).
+ * The render never returns with the second core's job running (core/synth.c, core/fx.c wait for it), which the
+ * windows need: the XIP is off in each */
+#define FM1B_ERASE_SLICED 1
 
 /* the store: the saved state, the platform's panel calibration and the loop recorder's loop. Each object is an
  * A/B pair of 4 KiB sectors, written by the platform's storage (CRC, a torn write leaves the copy before in

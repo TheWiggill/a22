@@ -52,6 +52,13 @@ void h1_frame(uint32_t now_ms);                  /* advance the animation and dr
 
 /* audio interrupt side: n stereo frames, signed 24-bit in int32 (fm1-base's app_render format) */
 void h1_render(int32_t *lr, uint32_t n);
+/* Stems, for a USB audio input with 8 channels of the port's own beside the mix: get gives the frame off frames into
+ * the render being made (8 int16s, the next frame stride on, for *run frames), or NULL while nobody records. h1_render
+ * then writes the four tracks there, T1 on the first pair to T4 on the fourth, at the mix's scale before MASTER: each
+ * after its volume and pan, dry (no effect, master bus, punch or metronome: those run over the whole mix), with the
+ * limiter's gain as the mix has it. The mix itself is the same to the bit with or without. While get gives NULL, none
+ * of it runs. Set it before the audio starts. */
+void h1_stems(int16_t *(*get)(uint32_t off, uint32_t *run), uint32_t stride);
 /* Whether the last audio half went out late (rendered after its time): call once a render, from where h1_render is
  * called. Two late halves in a row and a voice lets go fast (10 ms), one at a time, a note the player is not holding
  * first, so the sound gets back in time instead of running late half after half (which starves the main loop).
@@ -113,6 +120,7 @@ const void *h1_state(uint32_t *size);
 int h1_state_load(const void *blob, uint32_t size);   /* 0 = taken */
 int h1_state_dirty(void);
 void h1_state_saved(void);
+int h1_state_asked(void);                        /* 1 once after SAVE: write the state now, silent or not (then 0) */
 /* The loop recorder's loop, as a blob of its own (at most H1_LOOP_MAX bytes: 2,048 events, a note-on
  * and a note-off a note), so that what was recorded is there
  * after a power-off. Load it after h1_state_load (which empties the loop). dirty() is 1 when it changed and no take
@@ -124,8 +132,27 @@ int h1_loop_load(const void *blob, uint32_t size);   /* 0 = taken; anything else
 int h1_loop_dirty(void);
 int h1_quiet(void);                              /* 1: silent enough for a flash erase (nothing playing, tails gone) */
 int h1_loop_quiet(void);                         /* 1: the loop is stopped (or empty), no take going */
+int h1_loop_taking(void);                        /* 1: a take is going in (REC or an overdub) */
+/* Projects (docs/PLAN-projects.md): a saved state and loop in place of what plays now. h1_silence stops the tape and
+ * every voice as hold HOME does (CC 123 out on the four channels); once h1_quiet, h1_project_load takes the state and
+ * the loop with the render locked out (the caller's: plat_lock), as a start does. TUNE and BRIGHT stay the unit's.
+ * Both then count as changed, so they are saved as the state and loop that play. 0 = taken; -1: the state was
+ * refused and nothing changed. A loop that does not load leaves the tape empty. */
+void h1_silence(void);
+int h1_project_load(const void *state, uint32_t state_size, const void *loop, uint32_t loop_size);
+/* The panel's side: SAVE + F#, G#, A# or C# (the first four black keys) asks to load project 0..3, with EDIT held to
+ * save. h1_proj_take gives the ask once (0 none, 1 save, 2 load) and its project; the port says each frame which
+ * projects hold a record (bit p) and which is being saved (-1 none), and how an ask ended (kind 3: a computer wrote
+ * project p over USB). h1_proj_said gives the
+ * words of a project toast, or a chord pad's (a capture, NEW SET?, NOT ON DRUMS), once ("" none), for a screen
+ * reader. */
+int h1_proj_take(int *p);
+void h1_proj_news(uint32_t have, int saving);
+void h1_proj_done(int kind, int p, int ok);
+const char *h1_proj_said(void);
 void h1_loop_saved(void);
 #define H1_LOOP_MAX 16396u                       /* 12 + 8 x 2048 */
+#define H1_STATE_MAX 3584u                      /* the saved state's most: a project's slot holds it and a full loop */
 uint32_t h1_loop_gen(void);                     /* moves whenever what is recorded changes */
 int h1_loop_room(void);                          /* notes that still fit in the loop (0: full) */
 
@@ -142,9 +169,13 @@ int h1_instrument(void);
 int h1_algorithm(void);                          /* of the current engine, 0..7 */
 int h1_page(void);                               /* 0 = home, else a settings page */
 int h1_fx_held(void);                            /* 1 while FX is held on its own (the PUNCH strip is up) */
+int h1_edit_held(void);                          /* 1 while EDIT is held (SELECT is then the track's volume) */
 int h1_punch(void);                              /* the punch the hand holds, 1-8, else 0 */
 const char *h1_punch_name(int p);                /* "BRAKE", "ST 1/8" .. "GATE" ("" for none) */
 const char *h1_toast_now(void);                  /* the toast showing, "" when none */
+void h1_midi_listening(int on);                  /* the port, once a frame: 1 while something listens on USB MIDI (until
+                                                 * called: listening). A key on a MIDI-only track (MIX OUT) with none
+                                                 * says MIDI ONLY: NO USB */
 int h1_clear_all_asked(void);                    /* 1 while CLEAR ALL? waits for its answer */
 int h1_clear_all_answer(void);                   /* its answer, once: 1 kept, 2 cleared, else 0 */
 int h1_layers(void);                             /* always 1 in A22: recorded notes keep their engine (h1's LAYERS) */

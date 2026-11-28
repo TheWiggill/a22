@@ -17,7 +17,7 @@ core/          the whole firmware: portable C99, single-precision float, no libc
   inst_*.c       one file per engine: its sound and its picture, side by side (inst_wave.c is WAVE and CYCLE)
   plunk_data.c   the recorded drum hits KIT layers in and SKINS is made of (tools/samples/drums.py writes it)
   wave_data.c    WAVE's eight banks (tools/gen_wavetables.py writes it)
-  wave_akwf.c    CYCLE's four banks of AKWF single cycles (tools/akwf.py writes it)
+  wave_akwf.c    CYCLE's three banks of AKWF single cycles (tools/akwf.py writes it)
 port/rfm1/     the core as an .rfm1 (WebAssembly behind the fm1core ABI) for the FM-1 browser simulator
 port/host/     a script runner that writes images and WAVs: where art is tuned and tests run
 app/           the device, on fm1-base (base/, a submodule): built by ./build.sh
@@ -145,11 +145,51 @@ and EDIT + PLAY pastes them at the current bar.
 
 The saved tape is the header and those events as they lie in RAM (`eng_loop_blob`, little-endian, no
 copy, at most `H1_LOOP_MAX` = 16,396 bytes). The device keeps it in a ring of its own in the data area
-(`app/app.c`, from 0xC8000: four slots of five sectors). A store save would erase first, and an erase
-stalls the sound for about 50 ms, so a save goes into space that is already erased, a 256-byte page a
-frame, with a header (magic, sequence, length, CRC-32) written last. That happens as soon as no take is
-going in, while the tape plays. The newest record whose header reads right is the tape. Used slots are
-erased at start, before the sound, or once the tape is stopped and nothing sounds.
+(`app/app.c`, from 0xC8000: four slots of five sectors). A save goes into space already erased, a 256-byte page a
+frame, with its header (magic, sequence, length, CRC-32) written last, as soon as no take is going in, while the tape
+plays. The newest record whose header reads right is the tape. Used slots are erased at start, before the sound, or a
+sector a frame once the tape is stopped. Since 0.7.2 every 4 KiB erase, the ring's and the settings', runs in windows
+of about 1 ms with the sound on between them (fm1-base's sliced erase, `FM1B_ERASE_SLICED` in `app/app.h`) instead of
+one window of about 18 ms.
+
+**Projects** (`app/app.c`, docs/PLAN-projects.md) are copies of the state and the tape, kept apart from what plays, in
+five slots of five sectors just under the ring: four projects and a spare. A record is like the ring's: a header page
+(magic "A22P", version, project, sequence number, the state's and the loop's lengths, the body's CRC-32, the header's
+own), then `h1_state` and `h1_loop` page-aligned. `H1_STATE_MAX` (3,584) keeps header, state and a full loop within a
+slot. A save goes into an erased free slot a page a frame, through the same deferral as the ring's (`flash_go`), with
+the header last. Then the slot that held the project before is free, and it is erased a sector a frame in silence.
+`proj_step` runs before `ring_step`, and the two never write in the same frame. A load (`proj_load_step`) silences the
+sound (`h1_silence`, as hold HOME), waits for the render to take that and for the tails, then hands the record, read
+in place, to `h1_project_load` under `plat_lock`: the same path as a start, TUNE and BRIGHT kept. The panel's side is
+in `core/ui.c` (`h1_proj_take`, `h1_proj_news`, `h1_proj_done`). Over USB, fm1-base's companion lists the four as
+files (`APP_FILES`): a write goes into a free slot as it comes, and its header is written at commit once it checks.
+
+The flash's data area as A22 uses it:
+
+| Range | What |
+|---|---|
+| 0x97000..0xAEFFF | free (a bigger app slot could end at 0xAF000) |
+| 0xAF000..0xC7FFF | projects: five slots of 20 KB |
+| 0xC8000..0xDBFFF | the tape's ring: four slots of 20 KB |
+| 0xDC000, 0xDE000 | the panel's calibration and the loop's old store pair (`APP_STORE_MAP`) |
+
+**The lane** (a key a bar, and the chord loop's chords) lives in the tape's tail: an entry is a `LEV_KEY` event at its
+bar's first tick + `LEV_TAIL`, flagged `LEV_GLOBAL`, with the ROOT in `d1`, SCALE and DEG in `d2`, and the CHORD in
+`part` (1 to 8 a pad, 9 REST, 0 none; the loader of 0.8.0 and before zeroes it, so an older firmware drops the chords
+and keeps the rest). `lane_build` keeps a copy a bar for the UI and the engine. Once a block `loop_tick` holds the
+chord in force at the playhead, the bar that set it, the lane's ROOT there and the CHORDS and BASS tracks against what
+sounds (GLO's ROOT is not: a knob turned is heard at the next chord); on a change the
+old notes end and the new start, as voices with `seq` 2 (no tape or live off ends them) and MIDI on the tracks'
+channels. Each note is kept on a short schedule (the block it goes out in, its velocity, whether it went out), and
+the offs are those that went out, whatever changed since, so a note whose off comes first never sounds;
+`tape_release_seq` (stop, the loop's wrap, a jump) ends them, and so does the tape leaving PLAY by any path. FEEL
+fills in the schedule: STYLE PULSE and OFFBEAT add the eighth heard (REV counts from the bar's end) to what is
+compared (each eighth ends the chord and strikes it again, OFFBEAT only on the eighths `eng_beat` says start no beat:
+METER's grouping, 6/8 in dotted quarters, 7/8 as 2+2+3), UP gives each chord note a sixteenth more at TEMPO,
+and HUMAN adds up to 25 ms and takes up to 30 off the velocity from a generator reset at start. A note due on a track
+muted since it was scheduled is dropped. HUMAN also adds to
+the delays STRUM writes into a pad's `ChSlot`, past its lowest note. A MIX OUT MIDI track starts no voice in
+`voice_on_ex`, whatever plays it.
 
 The step sequencer is 64 steps of up to eight notes, on a 1/8, 1/16 or 1/32 grid, each note with its
 track and velocity, and is saved with the rest of the state. Riff (64 steps, transposed from the key
@@ -168,18 +208,21 @@ ceiling, with a soft knee above 0.6 (`limit` in `synth.c`). `tests/basics.c` run
 through it.
 
 DELAY, SHIFT, CHORUS and TANK sleep the way PLATE does: once the line has gone round with only zeros written,
-nothing comes in and the effect's filters hold exactly 0, an effect only moves its clocks (`echo_asleep` in
-`fx.c`). The sound is the same to the bit; `tests/sleep.c` plays each into its sleep and out with the sleep on and
-off and compares.
+nothing comes in and the effect's filters are at 0, an effect only moves its clocks (`echo_asleep` in `fx.c`). The
+FM-1's FPU keeps denormals, so a decaying filter state stops at the smallest float instead of 0: for the sleep's
+test a state below 1e-20 counts as 0 (`snap0`). Denormal arithmetic itself runs at full speed on the FM-1
+(docs/PLAN-0.7.2.md K4). The sound is the same to the bit; `tests/sleep.c` plays each into its sleep and out, with
+the sleep on and off and with denormals kept, and compares.
 
 When the audio runs late (`h1_late`: two late halves in a row), a voice lets go fast, one at a time, a
 note the player is not holding first, so the sound gets back in time instead of starving the main loop.
 `tests/overload.c` holds it.
 
-MIDI out (`h1_midi_out`): what the keys, the arpeggiator and the sequencer play, on channel 1, and
-CC 20-23 as the home knobs turn. Never a note or a CC 123 that came in over MIDI, so a computer that
-echoes its input does not loop. A note-on or a knob goes out only while the USB queue has room to spare
-(app.c), so a full queue never leaves a note-off out. The device sends it over USB; the FM-1's TRS jack
+MIDI out (`h1_midi_out`): the tape's and the step pattern's notes on their track's channel (T1 on 1 to T4 on 4),
+the keys', chords' and arpeggiator's on the track in hand's, CC 20-23 as the home knobs turn, and MIDI clock with
+Start and Stop. Never a note or a CC 123 that came in over MIDI, so a computer that echoes its input does not loop.
+The device's queue keeps tiers (`app/midi_tiers.h`): when it is nearly full a note-on or a knob waits, so a full queue
+never leaves a note-off out. The device sends it over USB; the FM-1's TRS jack
 is an input only. OCT- and OCT+ held turn the USB port into a host for a USB-MIDI keyboard
 (`h1_usb_host_fn`).
 
@@ -195,6 +238,16 @@ otherwise the same: `h1_state_load` reads it a table at a time, by the offsets o
 (compile-time checks hold its size and the spans the two versions share), so everything in it is kept.
 Any other version or size is refused and the settings start as new; the tape is saved apart and kept.
 `tests/state.c` loads a state written by 0.4.0's own core (`tests/state_v4.bin`) and compares every table.
+
+Two bytes that were spare are used since: `rsv[0]` is the step pattern's key, and `rsv[1]` the chord pads' set.
+Version 6 appends to version 5: `pad[8]` (`ChUser`, ten bytes each: root offset, type, inversion, notes), `pad_mask`
+(bit p: pad p is edited) and 15 spare bytes kept for the chord loop and feel. A version 5 state loads with no pad
+edited; an edited pad out of range is dropped on load. Three spare bytes are used since: `spare[0]` MIX OUT (bit t:
+track t sends MIDI only), `spare[1]` the CHORDS track (0 to 3 T1 to T4, 4 OFF) and `spare[2]` the BASS track (0 to 2 T2
+to T4, 3 OFF, 4 T1), so zeros give T1 and T2; then FEEL's `spare[3]` STYLE (0 BLOCK to 3 OFFBEAT), `spare[4]` HUMAN
+(0 to 100) and `spare[5]` SUGGEST (bit 0). Out of range they load as 0. `spare[6]` to `spare[14]` are free.
+MODE PADS and VOICING SMOOTH are new values of `chord[0]` and `chord[2]`; older firmware reads them as OFF and
+CLOSE.
 
 ## Controls as values
 
@@ -219,7 +272,7 @@ as it is; the firmware build does not run the scripts.
   delay line and no RAM. `docs/SAMPLES.md` lists every hit and where it came from.
 - **WAVE's banks** (`core/wave_data.c`): eight banks of fifteen waves, each at six band-limited levels
   an octave apart, from `tools/gen_wavetables.py`.
-- **CYCLE's banks** (`core/wave_akwf.c`, about 64 KB): four banks of fifteen single cycles from
+- **CYCLE's banks** (`core/wave_akwf.c`, about 48 KB): three banks of fifteen single cycles from
   Adventure Kid Waveforms (CC0), picked and phase-aligned by `tools/akwf.py`. `docs/WAVETABLES.md`
   says which.
 
@@ -253,7 +306,9 @@ times in milliseconds a frame, the audio as a percentage of each block, the kilo
 sent to the panel a frame, all since it was last asked, and the bytes of each stack never used since
 the start. A build with the second core (the default) adds `CORES 2 n` or `CORES 1 why`. Since 0.6.0 it ends with
 `STAGE seq voices wait mix fx master`, the slowest render since the last PERF split by stage (`h1_stages`, in percent
-of the block), and `FLASH n max`, the tape's flash writes and the longest in microseconds.
+of the block), `FLASH n max`, the tape's flash writes and the longest in microseconds, `ERASE n max`, the ring's
+sector erases (the projects' too) and the most erase time in one frame, and (0.7.2) `HELD n`, erases since the start that had to hold the
+sound for the whole erase (a flash part that does not suspend one).
 `tools/fm1_profile.py` drives every algorithm over USB and collects these. If RAM gets tight, the first
 things to shrink are the tape tricks' buffer and the path mask (no A22 engine draws with it).
 
@@ -263,9 +318,13 @@ other has filled the memory.
 
 Code that runs in every block whatever plays is kept in RAM on the device (`H1_HOT` in `core/mathx.h`, fm1-base's
 `.app_ram`), out of the way of the instruction cache both cores share: PLATE's halves, the master bus's EQ and
-drive, `voice_out` and `eng_out`. Such a function may call nothing in flash and nothing through a pointer, so it is
-flattened (every helper inlined into it); code in flash calls it through `H1_FAR`. fm1-base's build checks the
-disassembly. On the host, the simulator and the tests these are plain functions.
+drive, `voice_out` and `eng_out`. Since 0.7.2 so are the voice renders of seven engines (PERC, FM-4, SHAPER, STACK,
+HAZE, ELECTRIC, KIT: about 50 KB), which took a dense four-layer jam from 91% to 75% of the audio time. Moving only
+some of them made the engines left in flash slower (the flash's code moves, and the cache with it), so measure on an
+FM-1 before moving another (docs/PLAN-0.7.2.md K5). Such a function may call nothing in flash and nothing through a
+pointer, so it is flattened (every helper inlined into it); code in flash calls it through `H1_FAR` or, for a render,
+through InstDef's pointer. fm1-base's build checks the disassembly. On the host, the simulator and the tests these are
+plain functions.
 
 ## What the FM-1 does not forgive
 

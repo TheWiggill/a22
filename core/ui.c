@@ -15,7 +15,7 @@
  *   LFO         Modulator / Oscilloscope
  *   SEL         4-Track Mixer (VOL -> PAN -> SEND -> MASTER EQ/DRIVE)
  *   SEQ         4-Track Tape Deck (DECK <-> EDIT)    | Hold: Tape <-> Step Pattern
- *   ARP         Sequencer (RIFF / SHAKE / ARP)
+ *   ARP         Sequencer (RIFF / SHAKE / ARP)            | Hold: CHORDS (PADS <-> PLAY)
  *   GLO         GLOBAL <-> KEYS (tap cycles)              | Hold: Metronome mode
  *   EDIT        Toggle K1..K4 HUD / Rest (Riff & Step) | Hold: Track Vol / Shift
  *   SAVE        Save now | SAVE+WhiteKey 1..8: Snapshots  | Hold: Reset Algo -> Inst -> All
@@ -36,6 +36,7 @@ static const char *const O_LSCALE[]  = {"-", "CHROM", "MAJOR", "MINOR", "PENTA",
 static const char *const O_LDEG[]    = {"-", "I", "II", "III", "IV", "V", "VI", "VII"};
 static const char *const O_KEYF[]    = {"OFF", "ON"};          /* MIX KEY: a track follows ROOT and SCALE */
 static const char *const O_DRUM[]    = {"DRUM"};               /* (a drum engine never does) */
+static const char *const O_OUT[]     = {"SOUND", "MIDI"};      /* MIX OUT: a track sounds, or only sends MIDI */
 static const char *const O_BARS[]    = {"1", "2", "4", "8", "16", "32"};
 static const char *const O_QUANT[]   = {"FREE", "1/16", "1/8"};
 static const char *const O_SEQMODE[] = {"TAPE", "STEP"};
@@ -45,17 +46,31 @@ static const char *const O_TRK[]     = {"T1", "T2", "T3", "T4"};
 static const char *const O_SPEED[]   = {"0.5X", "1.0X", "2.0X", "REV"};
 static const char *const O_TRICK[]   = {"OFF", "BRAKE", "ST 1/8", "ST 1/16", "ST 1/32"};
 static const char *const O_PLINK[]   = {"FREE", "TAPE"};
-static const char *const O_CHMODE[]  = {"OFF", "MEMORY", "SCALE", "SHAPE"};
+static const char *const O_CHMODE[]  = {"OFF", "MEMORY", "SCALE", "SHAPE", "PADS"};   /* (by the stored value) */
 static const char *const O_CHSCALE[] = {"TRIAD", "7TH", "SUS2", "SUS4", "ADD9", "6TH"};
 static const char *const O_CHSHAPE[] = {"MAJ", "MIN", "SUS4", "7", "MIN7", "MAJ7", "POWER", "OCT"};
 static const char *const O_CHMEM[]   = {"MEM"};
-static const char *const O_VOICING[] = {"CLOSE", "OPEN", "DROP2", "+BASS"};
+static const char *const O_VOICING[] = {"CLOSE", "OPEN", "DROP2", "+BASS", "SMOOTH"};
+static const char *const O_LCHORD[]  = {"-", "PAD 1", "PAD 2", "PAD 3", "PAD 4", "PAD 5", "PAD 6", "PAD 7", "PAD 8",
+                                        "REST"};                 /* CHORD LOOP's CHORD: none, a pad, REST */
+static const char *const O_LTRK[]    = {"OFF", "T1", "T2", "T3", "T4"};      /* PLAY's CHORDS and BASS */
+static const char *const O_STYLE[]   = {"BLOCK", "PULSE", "UP", "OFFBEAT"};  /* FEEL's STYLE */
+static const char *const CHORD_SUBT[4] = {"PADS", "LOOP", "PLAY", "FEEL"};
+/* CHORDS' MODE as the knob steps through it, and each step's stored value (PADS is stored last, so older
+ * firmware reads it as OFF) */
+static const char *const O_CHKNOB[]  = {"OFF", "PADS", "MEMORY", "SCALE", "SHAPE"};
+static const uint8_t CH_KNOB[5] = {CHORD_OFF, CHORD_PADS, CHORD_MEMORY, CHORD_SCALE, CHORD_SHAPE};
+static const char *const O_INV[CHORD_MAX] = {"0", "1", "2", "3", "4", "5"};
+static int pad_hand;                             /* the chord pad last pressed, 0..7: TYPE and INV edit it */
 
 /* color per knob K1..K4 (and tracks T1..T4!) */
 static const int KCOL[4] = {GC_BLUE, GC_GREEN, GC_WHITE, GC_ORANGE};
 
 /* 8 white keys F3..F4 mapped to instant patch snapshots 1..8 */
 static const uint8_t SNAP_KEYS[NSNAP] = {0, 2, 4, 6, 7, 9, 11, 12};
+/* the first four black keys, F#, G#, A# and C#: projects 1..4 (docs/PLAN-projects.md P3) */
+#define NPROJ 4
+static const uint8_t PROJ_KEYS[NPROJ] = {1, 3, 5, 8};
 
 /* ---- page definitions (base templates; subpages override cleanly in page_param) ------- */
 const PageDef pages[NPAGE] = {
@@ -74,6 +89,7 @@ const PageDef pages[NPAGE] = {
                 {"RANGE", PK_INT, 4, 1, 0, 0}, {"GATE", PK_PCT, 100, 5, 0, 0}}},
     {"TAPE",   {{"TRACK", PK_ENUM, 3, 0, 0, O_TRK}, {"BARS", PK_ENUM, 5, 0, 0, O_BARS},
                 {"SPEED", PK_ENUM, 3, 0, 0, O_SPEED}, {"TRICK", PK_ENUM, 4, 0, 0, O_TRICK}}},
+    {"CHORDS", {{0,0,0,0,0,0}, {0,0,0,0,0,0}, {0,0,0,0,0,0}, {0,0,0,0,0,0}}},   /* (all from page_param) */
 };
 
 /* dynamic parameter overrides for subpages */
@@ -88,26 +104,27 @@ int ui_page(void)    { return page; }
  * had just turned SHAKE on became GRAV and nothing on the page could turn it off: issue #1.) */
 static int arp_shake(void) { return st.ip[st.inst].arp[0] == ARP_SHAKE; }
 static int arp_sub(void)   { return arp_shake() && subpage[PG_ARP] == 1; }
-int ui_subpage(void) { return page == PG_ARP ? arp_sub() : subpage[page]; }
+SMALL int ui_subpage(void) { return page == PG_ARP ? arp_sub() : subpage[page]; }
 
 /* MIX's subpage names: drawn as its title, and spoken as SELECT turns to it */
-static const char *const MIX_SUBT[5] = {"MIX VOL", "MIX PAN", "FX SEND", "MASTER", "KEY"};
+static const char *const MIX_SUBT[6] = {"MIX VOL", "MIX PAN", "FX SEND", "MASTER", "KEY", "MIX OUT"};
 
-/* LANE (TAPE's third subpage): BAR is the cursor, a UI value that is not saved. The three fields are a mirror of the
+/* LANE (TAPE's third subpage): BAR is the cursor, a UI value that is not saved, which CHORD LOOP shares. The fields
+ * (ROOT, SCALE, DEG and CHORD LOOP's CHORD) are a mirror of the
  * cursor bar's entry (0 for a dash, else the engine's value + 1): a turn posts to the engine, which writes the tape
  * a moment later, so the knob would lag a frame; the mirror is held for a few frames after a turn, and is read from
  * the engine otherwise (so it follows a tape load, CLEAR ALL, a take) */
-static uint8_t lane_bar, lane_m[3], lane_pend;
-static char lane_head[16];
-const char *ui_lane_head(void) { return lane_head; }
+static uint8_t lane_bar, lane_m[4], lane_pend;
+static char lane_head[20];
+SMALL const char *ui_lane_head(void) { return lane_head; }
 static int lane_bars(void) { return 1 << (st.seq[1] < 6 ? st.seq[1] : 2); }
-static int lane_on(void) { return st.seq[0] == SEQ_TAPE && subpage[PG_SEQ] == 2; }
+static SMALL int lane_on(void) { return st.seq[0] == SEQ_TAPE && subpage[PG_SEQ] == 2; }
 static void lane_read(void)
 {
     int f;
     if (lane_bar >= lane_bars()) lane_bar = (uint8_t)(lane_bars() - 1);
     if (lane_pend) return;
-    for (f = 0; f < 3; f++)
+    for (f = 0; f < 4; f++)
         lane_m[f] = (uint8_t)(eng_lane_get(lane_bar, f) + 1);
 }
 
@@ -115,9 +132,10 @@ static int page_nsub(int pg)
 {
     switch (pg) {
     case PG_ARP: return arp_shake() ? 2 : 1;   /* SHAKE: 0 MODE GRAV SPIN BOUNCE, 1 MODE CAGE */
-    case PG_MIX: return 5;   /* 0 VOL, 1 PAN, 2 FX SEND, 3 MASTER EQ/DRIVE, 4 KEY */
+    case PG_MIX: return 6;   /* 0 VOL, 1 PAN, 2 FX SEND, 3 MASTER EQ/DRIVE, 4 KEY, 5 OUT */
     case PG_ENV: return 2;   /* 0 AMP ADSR, 1 MOD ENV */
-    case PG_GLO: return 3;   /* 0 GLOBAL, 1 KEYS, 2 CHORD */
+    case PG_GLO: return 2;   /* 0 GLOBAL, 1 KEYS */
+    case PG_CHORD: return 4; /* 0 PADS, 1 LOOP, 2 PLAY, 3 FEEL */
     case PG_SEQ: return st.seq[0] == SEQ_TAPE ? 3 : 2;   /* 0 TAPE DECK, 1 TAPE EDIT, 2 LANE (or STEP) */
     default:     return 1;
     }
@@ -153,7 +171,10 @@ const ParamDef *page_param(int pg, int i)
     }
     if (pg == PG_MIX) {
         dyn_p.min = 0; dyn_p.max = 100; dyn_p.kind = PK_PCT; dyn_p.opts = 0;
-        if (sub == 4) {                          /* KEY: T1..T4, ON or OFF; a drum track's says DRUM */
+        if (sub == 5) {                          /* OUT: T1..T4, SOUND or MIDI */
+            dyn_p.name = O_TRK[i];
+            dyn_p.kind = PK_ENUM; dyn_p.show_off = 0; dyn_p.max = 1; dyn_p.opts = O_OUT;
+        } else if (sub == 4) {                   /* KEY: T1..T4, ON or OFF; a drum track's says DRUM */
             dyn_p.name = O_TRK[i];
             dyn_p.kind = PK_ENUM; dyn_p.show_off = 0;
             if (key_drum_trk(i)) { dyn_p.max = 0; dyn_p.opts = O_DRUM; }
@@ -179,19 +200,40 @@ const ParamDef *page_param(int pg, int i)
         else { dyn_p.kind = PK_ENUM; dyn_p.max = 1; dyn_p.opts = O_ONOFF; }
         return &dyn_p;
     }
-    if (pg == PG_GLO && sub == 2) {
-        static const char *const CHORD_N[4] = {"MODE", "TYPE", "VOICING", "STRUM"};
+    if (pg == PG_CHORD) {                        /* PADS: MODE and what goes with it; PLAY: VOICING, STRUM */
         int mode = st.chord[0];
-        dyn_p.name = CHORD_N[i]; dyn_p.min = 0; dyn_p.show_off = 0; dyn_p.opts = 0;
-        if (i == 0) { dyn_p.kind = PK_ENUM; dyn_p.max = CHORD_SHAPE; dyn_p.opts = O_CHMODE; }
-        else if (i == 1) {
-            dyn_p.kind = PK_ENUM;
-            if (mode == CHORD_SCALE) { dyn_p.max = CHORD_NSCALE - 1; dyn_p.opts = O_CHSCALE; }
+        dyn_p.name = ""; dyn_p.kind = PK_PCT; dyn_p.min = 0; dyn_p.max = 0; dyn_p.show_off = 0; dyn_p.opts = 0;
+        if (sub == 0 && i == 0) {
+            dyn_p.name = "MODE"; dyn_p.kind = PK_ENUM; dyn_p.max = 4; dyn_p.opts = O_CHKNOB;
+        } else if (sub == 0 && i == 1 && mode != CHORD_OFF) {
+            dyn_p.name = "TYPE"; dyn_p.kind = PK_ENUM;
+            if (mode == CHORD_PADS) { dyn_p.name = "SET"; dyn_p.max = NCHSET - 1; dyn_p.opts = CH_SET_NAMES; }
+            else if (mode == CHORD_SCALE) { dyn_p.max = CHORD_NSCALE - 1; dyn_p.opts = O_CHSCALE; }
             else if (mode == CHORD_SHAPE) { dyn_p.max = CHORD_NSHAPE - 1; dyn_p.opts = O_CHSHAPE; }
-            else { dyn_p.max = 0; dyn_p.opts = O_CHMEM; }
+            else { dyn_p.opts = O_CHMEM; }
+        } else if (sub == 0 && i >= 2 && mode == CHORD_PADS) {     /* the pad in hand's */
+            ChUser u;
+            eng_pad_get(pad_hand, &u);
+            dyn_p.kind = PK_ENUM;
+            if (i == 2) { dyn_p.name = "TYPE"; dyn_p.max = u.type == CH_MEM ? CH_MEM : CH_MEM - 1; dyn_p.opts = CH_TYPE_NAMES; }
+            else { dyn_p.name = "INV"; dyn_p.max = u.n - 1; dyn_p.opts = O_INV; }
+        } else if (sub == 1 && i == 0) {         /* LOOP: the bar in hand (the lane's cursor) and its CHORD */
+            dyn_p.name = "BAR"; dyn_p.kind = PK_INT; dyn_p.max = lane_bars() - 1;
+        } else if (sub == 1 && i == 1) {
+            dyn_p.name = "CHORD"; dyn_p.kind = PK_ENUM; dyn_p.max = 9; dyn_p.opts = O_LCHORD;
+        } else if (sub == 2 && i == 0) {
+            dyn_p.name = "VOICING"; dyn_p.kind = PK_ENUM; dyn_p.max = VOICE_SMOOTH; dyn_p.opts = O_VOICING;
+        } else if (sub == 2 && i == 1) {
+            dyn_p.name = "STRUM"; dyn_p.max = 100;
+        } else if (sub == 2) {                   /* where the chord loop goes: OFF, T1..T4 */
+            dyn_p.name = i == 2 ? "CHORDS" : "BASS"; dyn_p.kind = PK_ENUM; dyn_p.max = 4; dyn_p.opts = O_LTRK;
+        } else if (sub == 3 && i == 0) {         /* FEEL: STYLE, HUMAN, SUGGEST */
+            dyn_p.name = "STYLE"; dyn_p.kind = PK_ENUM; dyn_p.max = 3; dyn_p.opts = O_STYLE;
+        } else if (sub == 3 && i == 1) {
+            dyn_p.name = "HUMAN"; dyn_p.max = 100;
+        } else if (sub == 3 && i == 2) {
+            dyn_p.name = "SUGGEST"; dyn_p.kind = PK_ENUM; dyn_p.max = 1; dyn_p.opts = O_ONOFF;
         }
-        else if (i == 2) { dyn_p.kind = PK_ENUM; dyn_p.max = 3; dyn_p.opts = O_VOICING; }
-        else { dyn_p.kind = PK_PCT; dyn_p.max = 100; }
         return &dyn_p;
     }
     if (pg == PG_ARP && arp_shake() && i > 0) {  /* (K1 is MODE: the page's own) */
@@ -241,6 +283,11 @@ uint8_t *page_value(int pg, int i)
         if (sub == 0) return &st.trk[i].vol;
         if (sub == 1) return &st.trk[i].pan;
         if (sub == 2) return &st.trk[i].send;
+        if (sub == 5) {                          /* (a bit of spare[0] a track: set_param writes it) */
+            static uint8_t out;
+            out = (uint8_t)(st.spare[0] >> i & 1u);
+            return &out;
+        }
         if (sub == 4) {
             static uint8_t none;
             if (key_drum_trk(i)) { none = 0; return &none; }
@@ -249,13 +296,36 @@ uint8_t *page_value(int pg, int i)
         return &st.master[i];
     case PG_ENV: return sub == 1 ? &ip->menv[i] : &ip->env[i];
     case PG_LFO: return &ip->lfo[i];
-    case PG_GLO:
-        if (sub == 2) {
-            static uint8_t zero;
-            if (i == 1 && st.chord[0] != CHORD_SCALE && st.chord[0] != CHORD_SHAPE) { zero = 0; return &zero; }
-            return &st.chord[i];
+    case PG_GLO: return sub == 1 ? &st.keys[i] : &st.glo[i];
+    case PG_CHORD: {
+        static uint8_t knob, empty;
+        if (sub == 0 && i == 0) {                            /* (a copy of MODE, in the knob's order) */
+            int k;
+            for (k = 0; k < 5; k++)
+                if (CH_KNOB[k] == st.chord[0]) knob = (uint8_t)k;
+            return &knob;
         }
-        return sub == 1 ? &st.keys[i] : &st.glo[i];
+        if (sub == 0 && i == 1 && st.chord[0] == CHORD_PADS) return &st.rsv[1];
+        if (sub == 0 && i >= 2 && st.chord[0] == CHORD_PADS) {   /* (copies: set_param stores the pad) */
+            ChUser u;
+            eng_pad_get(pad_hand, &u);
+            knob = i == 2 ? u.type : u.inv;
+            return &knob;
+        }
+        if (sub == 0 && i == 1 && (st.chord[0] == CHORD_SCALE || st.chord[0] == CHORD_SHAPE)) return &st.chord[1];
+        if (sub == 1 && i < 2) {                 /* LOOP: the lane's cursor and the mirror of its CHORD */
+            lane_read();
+            return i == 0 ? &lane_bar : &lane_m[3];
+        }
+        if (sub == 2 && i < 2) return &st.chord[2 + i];
+        if (sub == 2) {                          /* (spare[1] 0 is T1, spare[2] 0 T2: in the knob's order here) */
+            knob = (uint8_t)(eng_loop_track(i - 2) + 1);
+            return &knob;
+        }
+        if (sub == 3 && i < 3) return &st.spare[3 + i];   /* STYLE, HUMAN, SUGGEST */
+        empty = 0;
+        return &empty;
+    }
     case PG_ARP:
         if (i == 0 || !arp_shake()) return &ip->arp[i];
         if (!arp_sub()) return &st.shake[i - 1];             /* GRAV SPIN BOUNCE */
@@ -310,7 +380,12 @@ static f32 ring_t = 9.0f, ring_x, ring_v, ring_up = 9.0f;
 static SeqInfo seq;
 static int seq_write_was, riff_rec_was;
 static uint32_t enc_ms[H1_NENC];
+enum { KD_NOTE = 1, KD_PAD };                    /* how a key went down: key_note is its note, or its pad */
 static uint8_t key_note[H1_NKEYS], key_down[H1_NKEYS];
+static uint8_t drum_said;                        /* NOT ON DRUMS said since the engine, track or MODE last changed */
+static uint8_t midi_said;                        /* MIDI ONLY: NO USB said since the track or its OUT last changed */
+static uint8_t midi_listen = 1;                  /* something listens on USB MIDI (the port says, h1_midi_listening) */
+void h1_midi_listening(int on) { midi_listen = on != 0; }
 static uint8_t chord_last = CHORD_MEMORY;     /* the mode EDIT + GLO turns chords back on to */
 static uint32_t btn_held, btn_ms[H1_NBTN];
 static uint8_t btn_fired[H1_NBTN];
@@ -326,8 +401,30 @@ static int rq_n, rq_i;
 static uint32_t rq_bytes;
 static int dirty;
 static uint32_t dirty_ms;
+static int save_asked;                           /* SAVE tapped: the state is written at once, playing or not */
 
-static void mark_dirty(void) { dirty = 1; dirty_ms = now; }
+static int proj_changed;
+static void mark_dirty(void) { dirty = 1; dirty_ms = now; proj_changed = 1; }
+
+/* a pad edited: back to exactly the set's own, it is not edited (SET asks about none); else the record, then its bit */
+static SMALL void pad_store(int pad, const ChUser *u)
+{
+    ChUser d;
+    const uint8_t *a = (const uint8_t *)u, *b = (const uint8_t *)&d;
+    uint8_t *q = (uint8_t *)&st.pad[pad & 7];
+    int k, same = 1;
+    pad &= 7;
+    ch_pad_default(st.rsv[1], pad, &d);
+    for (k = 0; k < (int)sizeof d; k++) same &= a[k] == b[k];
+    if (same) {
+        st.pad_mask &= (uint8_t)~(1u << pad);
+        for (k = 0; k < (int)sizeof d; k++) q[k] = 0;
+    } else {
+        for (k = 0; k < (int)sizeof d; k++) q[k] = a[k];
+        st.pad_mask |= (uint8_t)(1u << pad);
+    }
+    mark_dirty();
+}
 
 /* ---- string helpers ------------------------------------------------------------------- */
 static char *put_s(char *d, const char *s)
@@ -356,23 +453,145 @@ static int clear_all_asked;              /* 1: asked, REC still held; 2: REC let
 static uint32_t clear_all_ms;            /* when REC was let go */
 static int clear_all_answer;             /* its answer, once: 1 kept, 2 cleared (for a screen reader) */
 int h1_clear_all_asked(void) { return clear_all_asked != 0; }
-int h1_clear_all_answer(void) { int a = clear_all_answer; clear_all_answer = 0; return a; }
+SMALL int h1_clear_all_answer(void) { int a = clear_all_answer; clear_all_answer = 0; return a; }
+
+/* NEW SET? TURN AGAIN: SET turned over edited pads only asks, and the question stays up for 3 s. SET turned again
+ * in that time takes the new set and drops the edits, but only after a pause: a click within 0.4 s of the last (one
+ * turn, or a slider dragged) asks again. Anything else keeps them: a key, a button, another knob, another toast. */
+#define NEW_SET_WAIT 3000u
+#define NEW_SET_GAP 400u
+static int set_asked;
+static uint32_t set_ask_ms;
 
 /* DICE (EDIT + LFO / EDIT + ENV, below): the engine and algorithm rolled, -1 for none, and its other knobs */
 static uint32_t dice_rng = 0x2545F491u;
 static int dice_inst = -1, dice_algo, dice_back;
 static uint8_t dice_other[4];                   /* what EDIT + ENV swaps the knobs to */
 
-static void toast(const char *a, int num, int has_num, const char *b, int pips)
+static SMALL void toast(const char *a, int num, int has_num, const char *b, int pips)
 {
     char *d = toast_s;
     if (clear_all_asked) clear_all_answer = 1;   /* (the question is no longer on screen: the tape is kept) */
     clear_all_asked = 0;
+    set_asked = 0;
     if (a) d = put_s(d, a);
     if (has_num) d = put_i(d, num);
     if (b) put_s(d, b);
     toast_t = 0.0f;
     toast_pips = pips;
+}
+
+/* Projects (docs/PLAN-projects.md): SAVE + one of PROJ_KEYS loads that project, SAVE + EDIT + it saves to it. The port
+ * keeps them (app.c's slots): it takes the asks (h1_proj_take), says each frame which hold one and which is being
+ * saved (h1_proj_news), and how each ask ended (h1_proj_done). A load is only asked while the tape is stopped and no
+ * take goes in; over work changed since the last project save or load it asks first: the same keys again within
+ * three seconds, anything else keeps the work. The reader hears each project toast once (h1_proj_said). */
+static int proj_req, proj_req_p;                 /* an ask not yet taken: 1 save, 2 load; its project */
+static uint32_t proj_have;                       /* bit p: project p holds a record */
+static int proj_saving = -1;                     /* the project being saved, -1 none */
+static int proj_ask = -1;                        /* LOAD P? AGAIN asked: the project, -1 none */
+static uint32_t proj_ask_ms;
+static int proj_changed = 1, proj_known;         /* the work changed since the last project save or load */
+static uint32_t proj_gen;                        /* and the tape's generation then */
+static char proj_said[24];
+
+static SMALL void toast_said(void)                /* the toast showing, said once (h1_proj_said) */
+{
+    int i;
+    for (i = 0; i < (int)sizeof proj_said - 1 && toast_s[i]; i++)
+        proj_said[i] = toast_s[i];
+    proj_said[i] = 0;
+}
+static SMALL void proj_toast(const char *a, int p, const char *b)   /* p -1: no number */
+{
+    toast(a, p + 1, p >= 0, b, -1);
+    toast_said();
+}
+
+static SMALL int proj_work_changed(void) { return proj_changed || eng_loop_gen() != proj_gen; }
+
+static SMALL void proj_key(int p, int save)
+{
+    if (!proj_known)
+        return;                                  /* (a port that keeps no projects: the keys do nothing) */
+    if (eng_loop_taking()) {
+        proj_toast("RECORDING", -1, 0);
+        return;
+    }
+    if (save) {
+        proj_req = 1;
+        proj_req_p = p;
+        proj_ask = -1;
+        proj_toast("SAVING P", p, 0);
+        return;
+    }
+    if (!(proj_have >> p & 1u)) {
+        proj_toast("P", p, " EMPTY");
+        return;
+    }
+    if (seq.loop_state == LOOP_ARMED) {          /* (REC armed, waiting for its first key: the tape is stopped) */
+        proj_toast("REC ARMED", -1, 0);
+        return;
+    }
+    if (!eng_loop_quiet()) {
+        proj_toast("STOP TAPE FIRST", -1, 0);
+        return;
+    }
+    if (proj_work_changed() && !(proj_ask == p && now - proj_ask_ms < 3000u)) {
+        proj_ask = p;
+        proj_ask_ms = now;
+        proj_toast("LOAD P", p, "? AGAIN");
+        return;
+    }
+    proj_ask = -1;
+    proj_req = 2;
+    proj_req_p = p;
+}
+
+int h1_proj_take(int *p)
+{
+    int r = proj_req;
+    if (p) *p = proj_req_p;
+    proj_req = 0;
+    return r;
+}
+
+void h1_proj_news(uint32_t have, int saving)
+{
+    if (!proj_known) {                           /* (at start: an empty tape is no work to lose) */
+        proj_known = 1;
+        proj_changed = eng_loop_used() > 0;
+        proj_gen = eng_loop_gen();
+    }
+    proj_have = have;
+    proj_saving = saving;
+}
+
+SMALL void h1_proj_done(int kind, int p, int ok)
+{
+    if (kind == 3) {                             /* (a computer wrote it: the work that plays is as it was) */
+        proj_toast("P", p, " FROM USB");
+        return;
+    }
+    if (ok) {
+        proj_changed = 0;
+        proj_gen = eng_loop_gen();
+    }
+    if (kind == 1)
+        proj_toast("P", p, ok ? " SAVED" : " NOT SAVED");
+    else
+        proj_toast("P", p, ok ? " LOADED" : " NOT LOADED");
+}
+
+SMALL const char *h1_proj_said(void)
+{
+    static char said[24];
+    int i;
+    for (i = 0; proj_said[i]; i++)
+        said[i] = proj_said[i];
+    said[i] = 0;
+    proj_said[0] = 0;
+    return said;
 }
 
 static void fit_text(f32 cx, f32 y, const char *s, f32 size, f32 max_w, f32 a)
@@ -399,7 +618,8 @@ static APART void value_text(int pg, int i, char *out)
         out[0] = 0;
         return;
     }
-    if (pg == PG_SEQ && st.seq[0] == SEQ_TAPE && (subpage[pg] == 1 || subpage[pg] == 2) && i == 0) {
+    if (((pg == PG_SEQ && st.seq[0] == SEQ_TAPE && (subpage[pg] == 1 || subpage[pg] == 2)) ||
+         (pg == PG_CHORD && subpage[pg] == 1)) && i == 0) {
         put_i(out, v + 1);                       /* IN BAR: bars counted from 1, as its toast and the tape's */
         return;
     }
@@ -422,7 +642,7 @@ static APART void value_text(int pg, int i, char *out)
 }
 
 /* ---- input helpers -------------------------------------------------------------------- */
-static int accel(int enc, int d)
+static SMALL int accel(int enc, int d)
 {
     uint32_t gap = now - enc_ms[enc];
     int m = 1, ad = d < 0 ? -d : d;
@@ -449,6 +669,7 @@ static APART void sync_cols(int pg)
 static APART void set_instrument(int i)
 {
     i = (i % NINST + NINST) % NINST;
+    drum_said = 0;
     st.inst = (uint8_t)i;
     st.trk[st.track].inst = (uint8_t)i;
     st.trk[st.track].algo = st.ip[i].algo & 7;
@@ -463,9 +684,10 @@ static APART void set_instrument(int i)
     mark_dirty();
 }
 
-static void set_track(int t)
+static SMALL void set_track(int t)
 {
     t = (t % NTRACK + NTRACK) % NTRACK;
+    drum_said = midi_said = 0;
     st.track = (uint8_t)t;
     /* (the engine keeps the outgoing track's engine and algorithm, and brings the new one's, in that order:
      * changing st.inst here first had the outgoing track keep the incoming one's) */
@@ -501,8 +723,9 @@ static APART void open_page(int pg)
 static const char *const PUNCH_NAMES[8] = {"BRAKE", "ST 1/8", "ST 1/16", "ST 1/32", "LPF", "HPF", "CRUSH", "GATE"};
 static int fx_hand, punch_key = -1, punch_n;
 int h1_fx_held(void) { return fx_hand; }
+int h1_edit_held(void) { return (btn_held >> H1_BTN_EDIT) & 1u; }
 int h1_punch(void) { return punch_key >= 0 ? punch_n : 0; }
-const char *h1_punch_name(int p) { return p >= 1 && p <= 8 ? PUNCH_NAMES[p - 1] : ""; }
+SMALL const char *h1_punch_name(int p) { return p >= 1 && p <= 8 ? PUNCH_NAMES[p - 1] : ""; }
 
 static void set_seq_mode(int m)
 {
@@ -514,11 +737,51 @@ static void set_seq_mode(int m)
     mark_dirty();
 }
 
-void h1_key(int key, int down)
+/* MODE PADS: the eight white keys from the lowest F (SAVE's and FX's) are chord pads, but on a drum engine, whose
+ * keys are drums. pad_key_of: the pad a key is by its place alone, or -1. */
+static SMALL int pad_key_of(int key)
+{
+    int i;
+    for (i = 0; i < 8; i++)
+        if (key == SNAP_KEYS[i]) return i;
+    return -1;
+}
+static int pads_drum(void) { return st.inst == INST_KIT || st.inst == INST_SKINS; }
+/* SUGGEST: up to three pads that follow the pad in hand well, one a root, ranked by how far the root moves up (a fifth
+ * down first); bit p, pad p. None with SUGGEST OFF, outside MODE PADS or on a drum track. (Drawn: not SMALL.) */
+uint8_t ui_suggest(void)
+{
+    static const uint8_t RANK[11] = {5, 7, 9, 2, 10, 3, 8, 4, 1, 11, 6};
+    uint8_t off[8], m = 0;
+    int r, p, n = 0;
+    ChUser u;
+    if (!(st.spare[5] & 1u) || st.chord[0] != CHORD_PADS || pads_drum()) return 0;
+    for (p = 0; p < 8; p++) { eng_pad_get(p, &u); off[p] = u.off; }
+    for (r = 0; r < 11 && n < 3; r++)
+        for (p = 0; p < 8; p++)
+            if ((off[p] - off[pad_hand] + 12) % 12 == RANK[r]) { m |= (uint8_t)(1u << p); n++; break; }
+    return m;
+}
+static SMALL int pad_of(int key) { return st.chord[0] == CHORD_PADS && !pads_drum() ? pad_key_of(key) : -1; }
+
+SMALL void h1_key(int key, int down)
 {
     int i;
     if (key < 0 || key >= H1_NKEYS) return;
     if (down) clear_all_keep();
+    /* SAVE + the first four black keys: projects (SAVE + EDIT + key saves) */
+    if (down && (btn_held & (1u << H1_BTN_SAVE))) {
+        for (i = 0; i < NPROJ; i++)
+            if (key == PROJ_KEYS[i]) {
+                btn_fired[H1_BTN_SAVE] = 3;
+                if (btn_held & (1u << H1_BTN_EDIT))
+                    btn_fired[H1_BTN_EDIT] = 3;  /* (EDIT let go: no knob strip pinned) */
+                proj_key(i, (btn_held & (1u << H1_BTN_EDIT)) != 0);
+                return;
+            }
+    }
+    if (down)
+        proj_ask = -1;                           /* (LOAD P? AGAIN: any other key keeps the work) */
     /* SAVE + White Keys 1..8: Instant Patch Snapshots! */
     if (down && (btn_held & (1u << H1_BTN_SAVE))) {
         for (i = 0; i < NSNAP; i++) {
@@ -557,15 +820,48 @@ void h1_key(int key, int down)
         return;
     }
     if (down) {
-        int note = scale_snap(53 + key + 12 * st.octave);
+        int note, pad;
         if (key_down[key]) return;
-        note = iclamp(note, 0, 127);
-        key_down[key] = 1;
+        set_asked = 0;
+        if (page == PG_CHORD && subpage[PG_CHORD] == 1 && (btn_held & (1u << H1_BTN_EDIT)) && pad_key_of(key) >= 0) {
+            int s = seq.loop_state;
+            pad = pad_key_of(key);               /* CHORD LOOP: EDIT + a chord key writes the bar in hand, moves on */
+            btn_fired[H1_BTN_EDIT] = 3;          /* (and plays the pad: the progression heard as it is written; not */
+            eng_post_lane(lane_bar, 3, pad);     /* into a take, nor into a kit) */
+            lane_bar = (uint8_t)((lane_bar + 1) % lane_bars());
+            lane_pend = 0;
+            pad_hand = pad;                      /* (SUGGEST follows the progression as it is written) */
+            if (s == LOOP_ARMED || s == LOOP_REC || s == LOOP_DUB || pads_drum()) return;
+            key_down[key] = KD_PAD;
+            key_note[key] = (uint8_t)pad;
+            eng_post(EV_PAD_ON, pad);
+            return;
+        }
+        if ((st.spare[0] >> st.track & 1u) && !midi_listen && !midi_said) {
+            midi_said = 1;                       /* (MIX OUT MIDI with no computer: silent, and why) */
+            toast("MIDI ONLY: NO USB", 0, 0, 0, -1);
+            toast_said();
+        }
+        pad = pad_of(key);
+        if (pad >= 0) {                          /* (picked by the key: never snapped, the octave the chord's) */
+            key_down[key] = KD_PAD;
+            key_note[key] = (uint8_t)pad;
+            pad_hand = pad;
+            eng_post(EV_PAD_ON, pad);
+            return;
+        }
+        if (st.chord[0] == CHORD_PADS && pads_drum() && pad_key_of(key) >= 0 && !drum_said) {
+            drum_said = 1;                       /* (once: the kick and snare sit on pad keys) */
+            toast("NOT ON DRUMS", 0, 0, 0, -1);
+            toast_said();
+        }
+        note = iclamp(scale_snap(53 + key + 12 * st.octave), 0, 127);
+        key_down[key] = KD_NOTE;
         key_note[key] = (uint8_t)note;
         eng_post(EV_NOTE_ON, note);
-    } else if (key_down[key]) {
+    } else if (key_down[key]) {                  /* (by how it went down, whatever is set by now) */
+        eng_post(key_down[key] == KD_PAD ? EV_PAD_OFF : EV_NOTE_OFF, key_note[key]);
         key_down[key] = 0;
-        eng_post(EV_NOTE_OFF, key_note[key]);
     }
 }
 
@@ -652,7 +948,7 @@ void h1_master(int level)
     ring_show(RING_GLOBAL);
 }
 
-static void octave(int d)
+static SMALL void octave(int d)
 {
     if (d == 0) st.octave = 0;
     else st.octave = (int8_t)iclamp(st.octave + d, -2, 2);
@@ -664,13 +960,13 @@ static void octave(int d)
 /* ---- DICE: EDIT + LFO rolls the knobs of the algorithm in hand (dice.c), EDIT + ENV swaps back ---- */
 static void set_knob(int i, int v);
 
-static void dice_apply(const uint8_t k[4])
+static SMALL void dice_apply(const uint8_t k[4])
 {
     int i;
     for (i = 0; i < 4; i++) set_knob(i, k[i]);  /* (as a hand would: automation while recording, CC 20-23) */
 }
 
-static void dice(void)
+static SMALL void dice(void)
 {
     int a = st.ip[st.inst].algo & 7, i, n;
     uint8_t r[4], *k = KNOBS_NOW(st.inst);
@@ -685,7 +981,7 @@ static void dice(void)
     toast("DICE ", 0, 0, insts[st.inst]->algo[a], -1);
 }
 
-static void dice_swap(void)
+static SMALL void dice_swap(void)
 {
     uint8_t was[4], *k = KNOBS_NOW(st.inst);
     int i;
@@ -723,13 +1019,15 @@ SMALL void h1_button(int btn, int down)
         }
         if (btn == H1_BTN_GLO)  open_page(PG_GLO);
         if (btn == H1_BTN_SEQ)  open_page(PG_SEQ);
+        if (btn == H1_BTN_ARP)  open_page(PG_ARP);
         if (btn == H1_BTN_HOME) {
             if (page == PG_HOME) name_t = 0.0f;
             page = PG_HOME;
         }
         if (btn == H1_BTN_SAVE) {
             dirty = 1; dirty_ms = now - 5000u;
-            toast(eng_quiet() ? "SAVED" : "SAVE WHEN QUIET", 0, 0, 0, -1);   /* (the save waits for silence) */
+            save_asked = 1;                      /* (at once: its erase may stall the sound, which SAVE accepts) */
+            toast("SAVED", 0, 0, 0, -1);
         }
         if (btn == H1_BTN_EDIT) {
             if (seq.riff_rec) {
@@ -749,6 +1047,9 @@ SMALL void h1_button(int btn, int down)
         return;
     }
     if (btn == H1_BTN_EDIT) edit_at = master_raw;
+    set_asked = 0;
+    if (btn != H1_BTN_SAVE && btn != H1_BTN_EDIT)
+        proj_ask = -1;                           /* (LOAD P? AGAIN: any other button keeps the work) */
     btn_held |= 1u << btn;
     btn_ms[btn] = now;
     btn_fired[btn] = 0;
@@ -794,10 +1095,29 @@ SMALL void h1_button(int btn, int down)
         }
         if (btn == H1_BTN_GLO) {                 /* chord memory: the keys held become the chord; none, on/off */
             int notes[H1_NKEYS], n = 0, k, j;
+            drum_said = 0;
             for (k = 0; k < H1_NKEYS; k++)
-                if (key_down[k]) notes[n++] = key_note[k];
+                if (key_down[k] == KD_NOTE) notes[n++] = key_note[k];   /* (a pad is no note held) */
             for (k = 1; k < n; k++)
                 for (j = k; j > 0 && notes[j - 1] > notes[j]; j--) { int t = notes[j]; notes[j] = notes[j - 1]; notes[j - 1] = t; }
+            if (n >= 2 && st.chord[0] == CHORD_PADS) {   /* PADS: into the pad in hand, MEMORY left alone */
+                if (pads_drum()) { toast("NOT ON DRUMS", 0, 0, 0, -1); toast_said(); }
+                else {
+                    uint8_t nt[CHORD_MAX];
+                    char tail[20];
+                    int m = 0, root = key_root(eng_key_live());
+                    ChUser u;
+                    for (k = 0; k < n && m < CHORD_MAX; k++)          /* (low to high, each once, six at most) */
+                        if (!m || notes[k] != nt[m - 1]) nt[m++] = (uint8_t)notes[k];
+                    ch_capture(nt, m, root, st.octave, &u);
+                    pad_store(pad_hand, &u);
+                    put_s(put_s(put_s(put_s(tail, " "), O_ROOT[ch_base(u.off, root, 0) % 12]), " "), ch_type_name(u.type));
+                    toast("PAD ", pad_hand + 1, 1, tail, -1);
+                    toast_said();
+                }
+                if (page == PG_CHORD) sync_cols(PG_CHORD);
+                return;
+            }
             if (n >= 2) {
                 int m = 0;
                 for (k = 0; k < n && m < CHORD_MAX; k++)
@@ -816,7 +1136,7 @@ SMALL void h1_button(int btn, int down)
                 st.chord[0] = chord_last;
                 toast("CHORD: ", 0, 0, O_CHMODE[chord_last], -1);
             }
-            if (page == PG_GLO) sync_cols(PG_GLO);
+            if (page == PG_CHORD) sync_cols(PG_CHORD);
             mark_dirty();
             return;
         }
@@ -853,7 +1173,6 @@ SMALL void h1_button(int btn, int down)
     case H1_BTN_SEL:   open_page(PG_MIX); break;
     case H1_BTN_ENV:   open_page(PG_ENV); break;
     case H1_BTN_LFO:   open_page(PG_LFO); break;
-    case H1_BTN_ARP:   open_page(PG_ARP); break;
     case H1_BTN_PLAY:  eng_post(EV_PLAY, 0); break;
     case H1_BTN_OCTDN: octave((btn_held & (1u << H1_BTN_OCTUP)) ? 0 : -1); break;
     case H1_BTN_OCTUP: octave((btn_held & (1u << H1_BTN_OCTDN)) ? 0 : 1); break;
@@ -870,11 +1189,11 @@ SMALL void h1_button(int btn, int down)
 
 static void (*usb_fn)(int on);
 static int usb_host;
-void h1_usb_host_fn(void (*fn)(int on)) { usb_fn = fn; }
+SMALL void h1_usb_host_fn(void (*fn)(int on)) { usb_fn = fn; }
 int h1_usb_host(void) { return usb_host; }
 const char *h1_toast_now(void) { return toast_t < 1.25f ? toast_s : ""; }
 
-void h1_toast(const char *text)
+SMALL void h1_toast(const char *text)
 {
     int i = 0;
     for (; text && *text && i < 16; text++) {
@@ -921,6 +1240,10 @@ static void holds(void)
         btn_fired[H1_BTN_SEQ] = 1;
         set_seq_mode(st.seq[0] == SEQ_STEP ? SEQ_TAPE : SEQ_STEP);
         toast(O_SEQMODE[st.seq[0]], 0, 0, 0, -1);
+    }
+    if ((btn_held & (1u << H1_BTN_ARP)) && !btn_fired[H1_BTN_ARP] && now - btn_ms[H1_BTN_ARP] > 550u) {
+        btn_fired[H1_BTN_ARP] = 1;
+        if (page != PG_CHORD) open_page(PG_CHORD);   /* (held again on it: it stays) */
     }
     if ((btn_held & (1u << H1_BTN_GLO)) && !btn_fired[H1_BTN_GLO] && now - btn_ms[H1_BTN_GLO] > 550u) {
         btn_fired[H1_BTN_GLO] = 1;
@@ -982,7 +1305,7 @@ static void holds(void)
 }
 
 /* ---- encoders ------------------------------------------------------------------------- */
-static void set_algo(int a)
+static SMALL void set_algo(int a)
 {
     InstParams *ip = &st.ip[st.inst];
     a = (a % NALGO + NALGO) % NALGO;
@@ -996,7 +1319,7 @@ static void set_algo(int a)
     mark_dirty();
 }
 
-static void set_fx_type(int f)
+static SMALL void set_fx_type(int f)
 {
     f = (f % NFX + NFX) % NFX;
     if (f == st.fx_type) return;
@@ -1006,14 +1329,14 @@ static void set_fx_type(int f)
     mark_dirty();
 }
 
-static void set_tempo(int bpm)
+static SMALL void set_tempo(int bpm)
 {
     st.glo[0] = (uint8_t)iclamp(bpm, 40, 240);
     toast(0, st.glo[0], 1, " BPM", -1);
     mark_dirty();
 }
 
-static void set_knob(int i, int v)
+static SMALL void set_knob(int i, int v)
 {
     uint8_t *k = &KNOBS_NOW(st.inst)[i], was = *k;
     *k = (uint8_t)iclamp(v, 0, 100);
@@ -1026,7 +1349,7 @@ static void set_knob(int i, int v)
     }
 }
 
-static void set_arp_mode(int m)                 /* ALGORITHM on the SEQ / ARP page, or EDIT + ALGORITHM */
+static SMALL void set_arp_mode(int m)                 /* ALGORITHM on the SEQ / ARP page, or EDIT + ALGORITHM */
 {
     if (m == ARP_SHAKE && st.ip[st.inst].arp[0] != ARP_SHAKE) subpage[PG_ARP] = 0;   /* SHAKE opens on 1/2 */
     st.ip[st.inst].arp[0] = (uint8_t)m;
@@ -1051,6 +1374,16 @@ static APART void set_param(int i, int v)
         }
         return;
     }
+    if (page == PG_CHORD && subpage[PG_CHORD] == 1) {   /* LOOP: as the lane's BAR, and its CHORD */
+        if (i == 0) { lane_bar = (uint8_t)v; lane_pend = 0; lane_read(); }
+        else if (i == 1) { lane_m[3] = (uint8_t)v; lane_pend = 6; eng_post_lane(lane_bar, 3, v ? v - 1 : 31); }
+        return;
+    }
+    if (page == PG_CHORD && subpage[PG_CHORD] == 2 && i >= 2) {   /* CHORDS, BASS: back to spare's order */
+        st.spare[i - 1] = (uint8_t)((v + (i == 2 ? 4 : 3)) % 5);
+        mark_dirty();
+        return;
+    }
     if (page == PG_SEQ && st.seq[0] == SEQ_STEP && i == 0) { set_seq_mode(v); return; }
     if (page == PG_SEQ && ((st.seq[0] == SEQ_TAPE && subpage[PG_SEQ] == 0 && i == 0) ||
                            (st.seq[0] == SEQ_STEP && i == 2))) {
@@ -1058,23 +1391,57 @@ static APART void set_param(int i, int v)
         return;
     }
     if (page == PG_ARP && i == 0 && v == ARP_SHAKE) subpage[PG_ARP] = 0;   /* SHAKE opens on 1/2 */
+    if (page == PG_CHORD && subpage[PG_CHORD] == 0 && i == 0) {   /* MODE; SCALE's and SHAPE's type in range */
+        int mode = CH_KNOB[v], tmax = mode == CHORD_SCALE ? CHORD_NSCALE - 1 : CHORD_NSHAPE - 1;
+        st.chord[0] = (uint8_t)mode;
+        if ((mode == CHORD_SCALE || mode == CHORD_SHAPE) && st.chord[1] > tmax) st.chord[1] = (uint8_t)tmax;
+        if (mode != CHORD_OFF) chord_last = (uint8_t)mode;
+        drum_said = 0;
+        sync_cols(PG_CHORD);
+        mark_dirty();
+        return;
+    }
+    if (page == PG_CHORD && subpage[PG_CHORD] == 0 && i == 1 && st.chord[0] == CHORD_PADS && st.pad_mask) {
+        int k;
+        if (!set_asked || now - set_ask_ms < NEW_SET_GAP || now - set_ask_ms >= NEW_SET_WAIT) {
+            int again = set_asked;
+            toast("NEW SET? TURN AGAIN", 0, 0, 0, -1);
+            if (!again) toast_said();                /* (said once, not at every click) */
+            set_asked = 1;
+            set_ask_ms = now;
+            return;
+        }
+        set_asked = 0;                           /* (asked and turned again: the edits go) */
+        st.pad_mask = 0;
+        for (k = 0; k < (int)sizeof st.pad; k++) ((uint8_t *)st.pad)[k] = 0;
+    }
+    if (page == PG_CHORD && subpage[PG_CHORD] == 0 && i >= 2 && st.chord[0] == CHORD_PADS) {   /* TYPE, INV */
+        ChUser u;
+        eng_pad_get(pad_hand, &u);
+        if (i == 3) u.inv = (uint8_t)v;
+        else if (v < CH_MEM) ch_set_type(&u, v);
+        pad_store(pad_hand, &u);
+        return;
+    }
+    if (page == PG_MIX && subpage[PG_MIX] == 5) {   /* OUT: track i's bit */
+        st.spare[0] ^= (uint8_t)(1u << i);
+        if (i == st.track) midi_said = 0;
+        mark_dirty();
+        return;
+    }
     *q = (uint8_t)v;
     if (page == PG_GLO && subpage[PG_GLO] == 1 && i == 3 && !v) eng_post(EV_UNLATCH, 0);
-    if (page == PG_GLO && subpage[PG_GLO] == 2 && i == 0) {  /* a new mode: its type in its range */
-        int tmax = v == CHORD_SCALE ? CHORD_NSCALE - 1 : (v == CHORD_SHAPE ? CHORD_NSHAPE - 1 : 0);
-        if (st.chord[1] > tmax) st.chord[1] = (uint8_t)tmax;
-        if (v != CHORD_OFF) chord_last = (uint8_t)v;
-    }
     if (page == PG_ARP && i == 0) sync_cols(PG_ARP);
     mark_dirty();
 }
 
-static int step_cursor_live(void) { return page == PG_HOME && seq.mode == SEQ_STEP && seq.write; }
+static SMALL int step_cursor_live(void) { return page == PG_HOME && seq.mode == SEQ_STEP && seq.write; }
 
 SMALL void h1_encoder(int enc, int d)
 {
     if (!d || enc < 0 || enc >= H1_NENC) return;
     clear_all_keep();
+    if (page != PG_CHORD || enc != H1_ENC_K2) set_asked = 0;
     switch (enc) {
     case H1_ENC_PRESET:
         if (btn_held & (1u << H1_BTN_EDIT)) {
@@ -1161,8 +1528,9 @@ SMALL int h1_control(int enc, int *lo, int *hi, const char **name, const char **
         } else {
             v = ui_subpage(); a = 0; b = page_nsub(page) - 1; nm = "SUBPAGE";
             d = put_i(d, v + 1);
-            if (page == PG_MIX && v < 5) put_s(put_s(d, " "), MIX_SUBT[v]);
+            if (page == PG_MIX && v < 6) put_s(put_s(d, " "), MIX_SUBT[v]);
             if (page == PG_SEQ && v == 2 && st.seq[0] == SEQ_TAPE) put_s(put_s(d, " "), "LANE");
+            if (page == PG_CHORD && v < 4) put_s(put_s(d, " "), CHORD_SUBT[v]);
         }
         break;
     default: {
@@ -1188,6 +1556,7 @@ SMALL void h1_control_set(int enc, int v)
 {
     if (enc < 0 || enc >= H1_NENC) return;
     clear_all_keep();
+    if (page != PG_CHORD || enc != H1_ENC_K2) set_asked = 0;
     switch (enc) {
     case H1_ENC_PRESET: set_instrument(iclamp(v, 0, NINST - 1)); break;
     case H1_ENC_ALGO:
@@ -1244,6 +1613,7 @@ static void build_palette(void)
 }
 
 /* ---- UI Chrome Drawing ----------------------------------------------------------- */
+static uint8_t topbar_gold;                      /* the right tag in gold: HOME's MIDI (MIX OUT) */
 static void draw_topbar(const char *left_tag, const char *title, const char *right_tag)
 {
     /* Dark top chrome bar */
@@ -1264,8 +1634,8 @@ static void draw_topbar(const char *left_tag, const char *title, const char *rig
         g_text(34.0f, 12.5f - sz * 0.5f, title, sz, maxf(1.3f, sz * 0.15f), 1.0f, 0);
     }
 
-    /* Right status tag (BPM / FX / Algo) */
-    g_color(GC_SLATE);
+    /* Right status tag (BPM / FX / Algo; HOME's MIDI in gold) */
+    g_color(topbar_gold ? GC_GOLD : GC_SLATE);
     g_text(224.0f, 8.0f, right_tag, 9.0f, 1.3f, 0.9f, 2);
 
     /* REC / PLAY indicator dot at far right */
@@ -1546,7 +1916,35 @@ static void draw_mix_page(void)
 {
     int sub = subpage[PG_MIX], i;
     char buf[16];
-    draw_topbar(O_TRK[st.track], MIX_SUBT[sub < 5 ? sub : 0], sub == 3 ? "EQ+DRV" : (sub == 4 ? "FOLLOW" : "4-TRK"));
+    draw_topbar(O_TRK[st.track], MIX_SUBT[sub < 6 ? sub : 0],
+                sub == 3 ? "EQ+DRV" : (sub == 4 ? "FOLLOW" : (sub == 5 ? "6/6" : "4-TRK")));
+
+    if (sub == 5) {                              /* each track sounds, or only sends MIDI */
+        for (i = 0; i < NTRACK; i++) {
+            f32 cx = 30.0f + (f32)i * 60.0f;
+            int midi = (int)(st.spare[0] >> i & 1u), on = i == st.track;
+            g_color(KCOL[i]);
+            g_box(cx - 22.0f, 40.0f, 44.0f, 110.0f, on ? 1.8f : 1.0f, on ? 1.0f : 0.5f);
+            if (midi) {                          /* an arrow: it goes out */
+                g_line(cx, 124.0f, cx, 70.0f, 4.0f, 1.0f);
+                g_line(cx - 12.0f, 82.0f, cx, 68.0f, 4.0f, 1.0f);
+                g_line(cx + 12.0f, 82.0f, cx, 68.0f, 4.0f, 1.0f);
+            } else {                             /* a speaker */
+                g_rect(cx - 12.0f, 88.0f, 7.0f, 16.0f, 0.9f);
+                g_line(cx - 5.0f, 88.0f, cx + 9.0f, 76.0f, 2.4f, 1.0f);
+                g_line(cx - 5.0f, 104.0f, cx + 9.0f, 116.0f, 2.4f, 1.0f);
+                g_line(cx + 9.0f, 76.0f, cx + 9.0f, 116.0f, 2.4f, 1.0f);
+            }
+            fit_text(cx, 160.0f, O_OUT[midi], 12.0f, 56.0f, on ? 1.0f : 0.85f);
+            g_color(GC_SLATE);
+            fit_text(cx, 180.0f, insts[st.trk[i].inst < NINST ? st.trk[i].inst : 0]->name, 8.0f, 56.0f, 0.85f);
+            fit_text(cx, 196.0f, O_TRK[i], 9.0f, 40.0f, on ? 1.0f : 0.6f);
+        }
+        g_color(GC_SLATE);
+        fit_text(120.0f, 216.0f, "MIDI: SENDS, STAYS SILENT", 9.0f, 220.0f, 0.8f);
+        g_color(GC_WHITE);
+        return;
+    }
 
     if (sub == 4) {                              /* each track follows ROOT and SCALE, or not */
         g_color(GC_SLATE);
@@ -1653,7 +2051,7 @@ static int lane_numeral(int b, char *out)       /* (returns 1 for a minor one: t
 }
 static int lane_entry(int b)                     /* an entry starts at bar b */
 {
-    return eng_lane_get(b, 0) >= 0 || eng_lane_get(b, 1) >= 0 || eng_lane_get(b, 2) >= 0;
+    return eng_lane_get(b, 0) >= 0 || eng_lane_get(b, 1) >= 0 || eng_lane_get(b, 2) >= 0 || eng_lane_get(b, 3) >= 0;
 }
 static int lane_first(int bars)                  /* the first bar with an entry, bars if none */
 {
@@ -1675,10 +2073,13 @@ static void lane_head_update(void)
         uint8_t key;
         int b = (int)(seq.loop_pos * (f32)seq.bars);
         char *d;
+        int pc, type;
         b = iclamp(b, 0, seq.bars - 1);
         key = eng_key_at(b);
-        d = put_s(lane_head, O_ROOT[key_root(key) % 12]);
-        d = put_s(put_s(d, " "), SC[key_scale(key) & 7]);
+        if (eng_loop_sounding(&pc, &type))      /* (the chord loop's chord, "G MAJ7", else the key, "D MAJ") */
+            d = put_s(put_s(put_s(lane_head, O_ROOT[pc % 12]), " "), ch_type_name(type));
+        else
+            d = put_s(put_s(put_s(lane_head, O_ROOT[key_root(key) % 12]), " "), SC[key_scale(key) & 7]);
         if (key_scale(key)) {
             d = put_s(d, " . ");
             lane_head_minor = lane_numeral(b, d);
@@ -1719,8 +2120,15 @@ static void draw_lane_cells(void)
         g_color(GC_SLATE);
         {
             char nb[6];
+            int c = eng_lane_get(b, 3);
             put_i(nb, b + 1);
             g_text(x + cw * 0.5f, 104.0f, nb, 7.0f, 1.0f, 0.7f, 1);
+            if (c >= 0) {                                 /* its CHORD: P and the pad's number, or REST */
+                if (c < 8) { nb[0] = 'P'; put_i(nb + 1, c + 1); }
+                else put_s(nb, "REST");
+                g_color(GC_GOLD);
+                g_text(x + cw * 0.5f, 112.0f, nb, 6.0f, 1.0f, 0.9f, 1);
+            }
         }
     }
 }
@@ -1893,6 +2301,11 @@ static void draw_arp_page(void)
             g_rect(x - 6.0f, 148.0f - h, 12.0f, h, mode == ARP_OFF ? 0.25f : 0.85f);
         }
     }
+    if (mode != ARP_SHAKE) {                     /* (SHAKE's cage reaches down here) */
+        g_color(GC_SLATE);
+        g_text(120.0f, 165.0f, "HOLD ARP: CHORDS", 8.0f, 1.2f, 0.8f, 1);
+        g_color(GC_WHITE);
+    }
     draw_bottom_cols(PG_ARP, 182.0f);
 }
 
@@ -1900,8 +2313,7 @@ static void draw_glo_page(void)
 {
     int sub = subpage[PG_GLO], i;
     char buf[24];
-    draw_topbar(O_TRK[st.track], sub == 2 ? "CHORD" : (sub == 1 ? "KEYS / SCALE" : "GLOBAL"),
-                sub == 2 ? "3/3" : (sub == 1 ? "2/3" : "1/3"));
+    draw_topbar(O_TRK[st.track], sub == 1 ? "KEYS / SCALE" : "GLOBAL", sub == 1 ? "2/2" : "1/2");
     if (sub == 0) {
         put_s(put_s(buf, "HOLD GLO: "), O_CLICK[st.seq[5] < 3 ? st.seq[5] : 0]);
         g_color(GC_SLATE);
@@ -1931,6 +2343,227 @@ static void draw_glo_page(void)
         fit_text(cx, 194.0f, p->name, 9.0f, 50.0f, 0.85f);
     }
     g_color(GC_WHITE);
+}
+
+/* A chord pad's card: its key, root, type and numeral (a minor one underlined, as the lane's), the band blue, or
+ * orange for a chord whose root is outside the set's key. Filled while its key is held; outlined white as the pad in
+ * hand, the one last pressed; outlined gold, its numeral gold, when SUGGEST picks it (SUG). */
+static void chord_card(int pad, int root, int dim, int sug)
+{
+    static const char *const KEYN[8] = {"F", "G", "A", "B", "C", "D", "E", "F"};
+    int set = st.rsv[1] < NCHSET ? st.rsv[1] : 0, held = key_down[SNAP_KEYS[pad]] == KD_PAD, hand = pad == pad_hand;
+    char num[9];
+    ChUser u;
+    int kind, band;
+    f32 x = 6.0f + (f32)(pad % 4) * 58.0f, y = 45.0f + (f32)(pad / 4) * 63.0f;
+    eng_pad_get(pad, &u);                                    /* (the one in force: edited, or the set's) */
+    kind = ch_numeral(CH_SETS[set].minor, &u, num);
+    band = kind == CH_NUM_BORROWED ? GC_ORANGE : GC_BLUE;
+    g_dim(dim ? 0.35f : 1.0f);
+    if (held)      { g_color(band);     g_rect(x, y, 54.0f, 59.0f, 0.30f); }
+    else if (hand) { g_color(GC_WHITE); g_rect(x, y, 54.0f, 59.0f, 0.14f); }
+    g_color(band);
+    g_rect(x, y, 54.0f, 3.0f, held || hand ? 1.0f : 0.75f);
+    if (hand)      { g_color(GC_WHITE); g_box(x, y, 54.0f, 59.0f, 1.8f, 1.0f); }
+    else if (held) { g_color(band);     g_box(x, y, 54.0f, 59.0f, 1.6f, 1.0f); }
+    else if (sug)  { g_color(GC_GOLD);  g_box(x, y, 54.0f, 59.0f, 1.8f, 1.0f); }
+    else           { g_color(GC_SLATE); g_box(x, y, 54.0f, 59.0f, 1.0f, 0.35f); }
+    g_color(GC_SLATE);
+    g_text(x + 4.0f, y + 6.0f, KEYN[pad], 7.0f, 1.0f, 0.8f, 0);
+    g_color(GC_WHITE);
+    fit_text(x + 27.0f, y + 11.0f, O_ROOT[ch_base(u.off, root, 0) % 12], 17.0f, 38.0f, 1.0f);
+    fit_text(x + 27.0f, y + 33.0f, ch_type_name(u.type), 9.0f, 48.0f, 0.95f);
+    if (st.pad_mask & (1u << pad)) { g_color(GC_GOLD); g_disc(x + 47.0f, y + 9.0f, 2.2f, 1.0f); }   /* edited */
+    g_color(sug && !hand && !held ? GC_GOLD : GC_SLATE);
+    fit_text(x + 27.0f, y + 47.0f, num, 7.5f, 48.0f, 0.95f);
+    if (kind == CH_NUM_MINOR) {
+        f32 w = g_text_w(num, 7.5f);
+        g_rect(x + 27.0f - w * 0.5f, y + 56.0f, w, 1.0f, 0.95f);
+    }
+    g_dim(1.0f);
+    g_color(GC_WHITE);
+}
+
+static void draw_chord_pads(void)
+{
+    uint8_t key = eng_key_live();
+    int set = st.rsv[1] < NCHSET ? st.rsv[1] : 0, drum = pads_drum(), sug = ui_suggest(), i;
+    char head[20];
+    if (st.chord[0] != CHORD_PADS) {             /* the one-key modes: which one, and how it is switched */
+        g_color(GC_WHITE);
+        g_text(120.0f, 80.0f, O_CHMODE[st.chord[0] <= CHORD_PADS ? st.chord[0] : 0], 22.0f, 2.6f, 1.0f, 1);
+        g_color(GC_SLATE);
+        g_text(120.0f, 120.0f, "EDIT+GLO: ON / OFF", 8.5f, 1.2f, 0.9f, 1);
+        g_color(GC_WHITE);
+        return;
+    }
+    g_color(GC_GOLD);
+    g_text(8.0f, 31.0f, CH_SET_NAMES[set], 9.0f, 1.3f, 1.0f, 0);
+    if (drum)
+        put_s(head, "NOT ON DRUMS");
+    else
+        put_s(put_s(put_s(head, O_ROOT[key_root(key) % 12]), " "), O_SCALE[key_scale(key)]);
+    g_color(GC_SLATE);
+    g_text(232.0f, 31.0f, head, 9.0f, 1.3f, 0.95f, 2);
+    for (i = 0; i < 8; i++)
+        chord_card(i, key_root(key), drum, sug >> i & 1);
+}
+
+/* three octaves of keys from the C at `base`, the notes given lit */
+static void chord_keyboard(f32 y, f32 h, int base, const uint8_t *note, int n, int col)
+{
+    static const uint8_t WHITE[7] = {0, 2, 4, 5, 7, 9, 11};
+    int o, i, j, black;
+    for (black = 0; black < 2; black++)
+        for (o = 0; o < 3; o++)
+            for (i = 0; i < 7; i++) {
+                int semi = o * 12 + WHITE[i] + black, on = 0;
+                f32 x = 9.0f + (f32)(o * 7 + i) * 10.6f + (black ? 6.4f : 0.0f);
+                f32 w = black ? 6.4f : 9.0f, kh = black ? h * 0.6f : h;
+                if (black && (i == 2 || i == 6)) continue;      /* (no black key after E or B) */
+                for (j = 0; j < n; j++) on |= (int)note[j] - base == semi;
+                if (black) { g_mode(G_PAINT); g_rect(x, y, w, kh, 0.0f); g_mode(G_MAX); }
+                g_color(on ? col : GC_SLATE);
+                if (on) g_rect(x, y, w, kh, 0.95f);
+                else g_box(x, y, w, kh, 1.0f, 0.5f);
+            }
+    g_color(GC_WHITE);
+}
+
+/* PLAY: the chord last played, by name and on the keys */
+static void draw_chord_play(void)
+{
+    uint8_t note[CHORD_MAX];
+    int n = eng_chord_last(note), i, pc, type;
+    char name[16], list[CHORD_MAX * 4 + 1], *d = list;
+    if (n <= 0) {
+        g_color(GC_SLATE);
+        g_text(120.0f, 80.0f, "PLAY A CHORD", 10.0f, 1.5f, 0.9f, 1);
+        g_color(GC_WHITE);
+        return;
+    }
+    if (eng_chord_pad(&pc, &type))                           /* (as it sounded, whatever is set now) */
+        put_s(put_s(put_s(name, O_ROOT[pc]), " "), ch_type_name(type));
+    else
+        put_s(name, O_ROOT[note[0] % 12]);
+    list[0] = 0;
+    for (i = 0; i < n; i++) {
+        if (i) d = put_s(d, "  ");
+        d = put_s(d, O_ROOT[note[i] % 12]);
+    }
+    g_color(GC_WHITE);
+    fit_text(120.0f, 33.0f, name, 18.0f, 220.0f, 1.0f);
+    g_color(GC_SLATE);
+    fit_text(120.0f, 57.0f, list, 9.0f, 220.0f, 0.95f);
+    chord_keyboard(72.0f, 42.0f, note[0] / 12 * 12, note, n, KCOL[st.track & 3]);
+}
+
+/* CHORD LOOP: the bars around the bar in hand (the lane's cursor), each with its own CHORD as the pad is now, in that
+ * bar's key; the playhead's outlined in cyan with how far through it is, the bar in hand white */
+static void draw_chord_loop(void)
+{
+    int bars = lane_bars(), n = bars < 8 ? bars : 8, b0 = iclamp((int)lane_bar - 3, 0, bars - n), i;
+    int play = seq.loop_state == LOOP_PLAY || seq.loop_state == LOOP_REC || seq.loop_state == LOOP_DUB;
+    f32 at = seq.loop_pos * (f32)bars;
+    int head = iclamp((int)at, 0, bars - 1);
+    uint8_t key = eng_key_at(lane_bar);
+    char kn[16];
+    g_color(GC_SLATE);
+    g_text(8.0f, 32.0f, "EDIT+KEY: SET BAR", 8.0f, 1.2f, 0.9f, 0);
+    put_s(put_s(put_s(kn, O_ROOT[key_root(key) % 12]), " "), O_SCALE[key_scale(key) & 7]);
+    g_color(GC_GOLD);
+    g_text(232.0f, 32.0f, kn, 8.0f, 1.2f, 1.0f, 2);
+    for (i = 0; i < n; i++) {
+        int b = b0 + i, c = eng_lane_get(b, 3), cur = b == lane_bar;
+        f32 x = 4.0f + (f32)(i & 3) * 58.0f, y = i < 4 ? 48.0f : 110.0f, w = 54.0f, h = 58.0f;
+        char nb[6];
+        if (cur) { g_color(GC_WHITE); g_rect(x, y, w, h, 0.2f); }
+        g_color(cur ? GC_WHITE : GC_SLATE);
+        g_box(x, y, w, h, cur ? 1.6f : 1.0f, cur ? 0.9f : 0.35f);
+        if (c >= 0 && c < 8) { g_color(KCOL[st.track & 3]); g_rect(x, y - 3.0f, w, 2.0f, 0.9f); }
+        if (play && b == head) {
+            g_color(GC_CYAN);
+            g_box(x - 1.5f, y - 1.5f, w + 3.0f, h + 3.0f, 1.8f, 1.0f);
+            g_rect(x + 3.0f, y + h - 5.0f, (w - 6.0f) * clampf(at - (f32)head, 0.0f, 1.0f), 2.5f, 1.0f);
+        }
+        g_color(GC_SLATE);
+        put_i(nb, b + 1);
+        g_text(x + 4.0f, y + 4.0f, nb, 7.0f, 1.0f, 0.75f, 0);
+        if (c >= 0 && c < 8) {
+            ChUser u;
+            eng_pad_get(c, &u);
+            g_color(GC_WHITE);
+            fit_text(x + w * 0.5f, y + 14.0f, O_ROOT[ch_base(u.off, key_root(eng_key_at(b)), 0) % 12], 17.0f, w - 8.0f, 1.0f);
+            fit_text(x + w * 0.5f, y + 38.0f, ch_type_name(u.type), 8.0f, w - 6.0f, 0.85f);
+        } else if (c == 8) {
+            g_color(GC_WHITE);
+            fit_text(x + w * 0.5f, y + 25.0f, "REST", 9.0f, w - 8.0f, 0.8f);
+        } else {
+            g_color(GC_SLATE);
+            g_line(x + 14.0f, y + 30.0f, x + w - 14.0f, y + 30.0f, 2.0f, 0.6f);
+        }
+    }
+}
+
+static void draw_loop_tracks(void)               /* PLAY: where the chord loop's chords and bass go, and how */
+{
+    static const char *const W[2] = {"CHORDS: ", "BASS: "};
+    int k;
+    for (k = 0; k < 2; k++) {
+        int t = eng_loop_track(k);
+        f32 y = 124.0f + (f32)k * 22.0f;
+        char s[20], *d = put_s(s, W[k]);
+        if (t < 0) put_s(d, "OFF");
+        else put_i(put_s(put_s(d, O_TRK[t]), " CH "), t + 1);
+        g_color(t < 0 ? GC_SLATE : KCOL[t]);
+        g_text(8.0f, y, s, 9.0f, 1.3f, 0.95f, 0);
+        if (t >= 0) {
+            int midi = (int)(st.spare[0] >> t & 1u);
+            g_color(midi ? GC_GOLD : GC_SLATE);
+            g_text(232.0f, y, midi ? "MIDI ONLY" : "SOUND", 9.0f, 1.3f, 0.95f, 2);
+        }
+    }
+}
+
+/* FEEL: a bar of the loop in its STYLE, an eighth a cell, the chord's row above the bass's, and what HUMAN does */
+static void draw_chord_feel(void)
+{
+    static const char *const ROW[2] = {"CHORDS", "BASS"};
+    int style = st.spare[3] & 3, n = seq_bar_ticks() / 48, k, c;
+    f32 w = 224.0f / (f32)n;
+    char s[24];
+    for (k = 0; k < 2; k++) {
+        f32 y = k ? 106.0f : 58.0f, h = k ? 18.0f : 30.0f;
+        g_color(GC_SLATE);
+        g_text(8.0f, y - 10.0f, ROW[k], 7.0f, 1.2f, 0.85f, 0);
+        for (c = 0; c < n; c++) g_box(8.0f + (f32)c * w, y, w, h, 1.0f, 0.3f);
+        g_color(k ? GC_GREEN : GC_BLUE);
+        if (style == 0 || (style == 2 && k)) g_rect(8.0f, y, 224.0f, h, 0.8f);   /* held the bar */
+        else if (style == 2)                     /* UP: three notes, a sixteenth apart, then held */
+            for (c = 0; c < 3; c++)
+                g_rect(8.0f + (f32)(c + 1) * w * 0.5f, y + h - (f32)(c + 1) * h / 3.0f, 224.0f - (f32)(c + 1) * w * 0.5f,
+                       h / 3.0f - 1.0f, 0.8f);
+        else
+            for (c = 0; c < n; c++)              /* PULSE: every eighth; OFFBEAT: those that start no beat */
+                if (style == 1 || !eng_beat(c)) g_rect(8.0f + (f32)c * w + 1.5f, y, w - 3.0f, h, 0.8f);
+    }
+    put_s(put_i(put_s(s, "HUMAN "), st.spare[4]), st.spare[4] ? ": LATE, SOFT" : ": ON THE GRID");
+    g_color(st.spare[4] ? GC_WHITE : GC_SLATE);
+    fit_text(120.0f, 142.0f, s, 9.0f, 224.0f, 0.95f);
+    g_color(GC_WHITE);
+}
+
+static void draw_chords_page(void)
+{
+    static const char *const TITLE[4] = {"CHORD PADS", "CHORD LOOP", "CHORD PLAY", "CHORD FEEL"},
+                             *const POS[4] = {"1/4", "2/4", "3/4", "4/4"};
+    int sub = subpage[PG_CHORD] < 4 ? subpage[PG_CHORD] : 0;
+    draw_topbar(O_TRK[st.track], TITLE[sub], POS[sub]);
+    if (sub == 3) draw_chord_feel();
+    else if (sub == 2) { draw_chord_play(); draw_loop_tracks(); }
+    else if (sub == 1) draw_chord_loop();
+    else draw_chord_pads();
+    draw_bottom_cols(PG_CHORD, 182.0f);
 }
 
 /* ---- overlays: toast, name flash, volume ring, bottom sequencer bar ------------------- */
@@ -2131,6 +2764,12 @@ void ui_frame(uint32_t now_ms)
     if (lane_pend) lane_pend--;
     name_t += dt; page_t += dt; toast_t += dt; vol_t += dt; ring_t += dt; ring_up += dt;
     if (clear_all_asked) toast_t = 0.0f;         /* CLEAR ALL? stays up until it is answered */
+    if (set_asked) {                             /* NEW SET? stays up while it can be answered */
+        if (now - set_ask_ms >= NEW_SET_WAIT) {
+            set_asked = 0;
+            toast_t = 0.95f;                     /* (unanswered: it fades now, with the time to answer) */
+        } else toast_t = 0.0f;
+    }
     {   /* the engine wrote what the state saves (a step, a riff, a snapshot): saved as a setting is */
         static uint32_t saved_seen;
         uint32_t sn = eng_saved_n();
@@ -2148,7 +2787,9 @@ void ui_frame(uint32_t now_ms)
 
     if (page == PG_HOME) {
         char right[20];
-        put_s(put_i(right, st.glo[0]), " BPM");
+        topbar_gold = (uint8_t)(st.spare[0] >> st.track & 1u);   /* (a MIDI-only track: why it is silent) */
+        if (topbar_gold) put_s(right, "MIDI");
+        else put_s(put_i(right, st.glo[0]), " BPM");
         {   /* the picture is the track in hand's: its level and its scope, not the whole jam's (the top bar's meter
              * keeps the mix) */
             f32 mix_level = vis.level;
@@ -2166,6 +2807,7 @@ void ui_frame(uint32_t now_ms)
             char hdr[28];
             put_s(put_s(put_s(hdr, insts[st.inst]->name), " "), insts[st.inst]->algo[st.ip[st.inst].algo & 7]);
             draw_topbar(O_TRK[st.track], hdr, right);
+            topbar_gold = 0;
         }
         draw_hud();
         draw_seq_mark();
@@ -2195,6 +2837,10 @@ void ui_frame(uint32_t now_ms)
         draw_toast();
     } else if (page == PG_ARP) {
         draw_arp_page();
+        draw_seq_mark();
+        draw_toast();
+    } else if (page == PG_CHORD) {
+        draw_chords_page();
         draw_seq_mark();
         draw_toast();
     } else {
@@ -2227,6 +2873,9 @@ SMALL void ui_init(void)
     glob_held = master_raw = -1;
     ring_t = 9.0f;
     dice_inst = -1;
+    drum_said = midi_said = 0;
+    pad_hand = 0;
+    set_asked = 0;
 }
 
 /* ---- dirty-tile presentation (60 MHz SPI DMA) ----------------------------------------- */
@@ -2333,19 +2982,39 @@ const uint16_t *h1_palette(void)    { return pal; }
 uint32_t h1_key_leds(void)
 {
     uint32_t m;
+    if (btn_held & (1u << H1_BTN_SAVE)) {        /* SAVE held: the black keys that hold a project (the one saving
+                                                  * blinks) */
+        int i;
+        m = 0;
+        for (i = 0; i < NPROJ; i++)
+            if (((proj_have >> i & 1u) && i != proj_saving) || (i == proj_saving && fractf(tsec * 4.0f) < 0.5f))
+                m |= 1u << PROJ_KEYS[i];
+        return m;
+    }
     if (eng_seq_leds(&m, page == PG_SEQ, fractf(tsec * 2.2f) < 0.6f)) return m;
-    return eng_sounding_lo();
+    m = eng_sounding_lo();
+    if (st.chord[0] == CHORD_PADS && !pads_drum()) {   /* a pad's key lights while held, not when a note of a
+                                                       * chord happens to sit on it; SUGGEST's blink */
+        int i, sug = fractf(tsec * 2.5f) < 0.5f ? ui_suggest() : 0;
+        for (i = 0; i < 8; i++) {
+            m &= ~(1u << SNAP_KEYS[i]);
+            if (key_down[SNAP_KEYS[i]] == KD_PAD || (sug >> i & 1)) m |= 1u << SNAP_KEYS[i];
+        }
+    }
+    return m;
 }
 
 uint32_t h1_button_leds(void)
 {
     static const int8_t PAGE_BTN[NPAGE] = {
-        H1_BTN_HOME, H1_BTN_FX, H1_BTN_SEL, H1_BTN_ENV, H1_BTN_LFO, H1_BTN_GLO, H1_BTN_ARP, H1_BTN_SEQ
+        H1_BTN_HOME, H1_BTN_FX, H1_BTN_SEL, H1_BTN_ENV, H1_BTN_LFO, H1_BTN_GLO, H1_BTN_ARP, H1_BTN_SEQ, H1_BTN_ARP
     };
     uint32_t m = 0;
     int s = seq.mode == SEQ_TAPE ? seq.loop_state : LOOP_EMPTY, blink = fractf(tsec * 2.5f) < 0.5f;
     if (page != PG_HOME) m |= 1u << PAGE_BTN[page];
     if (st.ip[st.inst].arp[0] && (page == PG_ARP || vis.beat < 0.25f)) m |= 1u << H1_BTN_ARP;
+    if (page == PG_CHORD)                        /* (CHORDS: ARP blinks) */
+        m = blink ? m | 1u << H1_BTN_ARP : m & ~(1u << H1_BTN_ARP);
     if (st.hud) m |= 1u << H1_BTN_EDIT;
     if (st.fx_on || (btn_held & (1u << H1_BTN_FX))) m |= 1u << H1_BTN_FX;
     if (s == LOOP_PLAY || s == LOOP_DUB || s == LOOP_REC) m |= 1u << H1_BTN_PLAY;
@@ -2360,4 +3029,6 @@ uint32_t h1_button_leds(void)
 }
 
 int h1_state_dirty(void) { return dirty && now - dirty_ms > 1500u; }
-void h1_state_saved(void) { dirty = 0; }
+SMALL void ui_state_changed(void) { mark_dirty(); }
+SMALL void h1_state_saved(void) { dirty = 0; save_asked = 0; }
+int h1_state_asked(void) { int a = save_asked; save_asked = 0; return a; }

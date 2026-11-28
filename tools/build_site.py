@@ -124,9 +124,9 @@ ENGINES = [
      [("WAVE", "where in the bank, dark to bright"), ("SCAN", "how far a note moves up the bank as it dies"),
       ("SPREAD", "the right side detuned and further along"), ("FILTER", "a resonant low-pass")],
      [("STRING", "cello, violin and the string box"), ("REED", "clarinet, flute, alto sax and oboe"),
-      ("KEYS", "piano and electric piano"), ("VOICE", "the human voice"),
+      ("STR+RD", "STRING on the left, REED brought in on the right with SPREAD"), ("VOICE", "the human voice"),
       ("STEP-STR", "STRING, a whole wave at a time"), ("STEP-RD", "REED, a whole wave at a time"),
-      ("STEP-KEY", "KEYS, a whole wave at a time"), ("STEP-VOX", "VOICE, a whole wave at a time")]),
+      ("STEP-S+R", "STR+RD, a whole wave at a time"), ("STEP-VOX", "VOICE, a whole wave at a time")]),
     ("SKINS", (238, 241, 245), "skins", "Two recorded drum kits (Virtuosity Drums and VCSL, CC0): a drum on every key.",
      [("TUNE", "the kit's pitch, an octave either way"), ("DECAY", "shorter or longer than recorded"),
       ("TONE", "dark to bright"), ("ROOM", "the room's reflections")],
@@ -143,29 +143,38 @@ EFFECTS = [("PLATE", "plate reverb", "MIX, DECAY, DAMP, MOD"), ("DELAY", "tape p
            ("THUMP", "drive and transient", "PUNCH, DRIVE, BASS, TONE")]
 
 PAGES = [("FX", "FX", "the effect's four knobs"),
-         ("MIX", "SEL", "volume, pan and FX send per track; the master's LOW, MID, HIGH and DRIVE"),
+         ("MIX", "SEL", "volume, pan and FX send per track; the master's LOW, MID, HIGH and DRIVE; "
+                        "KEY: OFF or ON per track (DRUM on a drum track); OUT: SOUND or MIDI per track"),
          ("ENV", "ENV", "ATTACK, DECAY, SUSTAIN, RELEASE; the mod envelope's DEPTH, DECAY, VEL, PUNCH"),
          ("LFO", "LFO", "SHAPE, RATE, DEPTH, TO (pitch, a knob, level or pan)"),
-         ("GLOBAL", "GLO", "TEMPO, SWING, TUNE, BRIGHT; KEYS: ROOT, SCALE, GLIDE, HOLD; CHORD: MODE, TYPE, VOICING, STRUM"),
+         ("GLOBAL", "GLO", "TEMPO, SWING, TUNE, BRIGHT; KEYS: ROOT, SCALE, GLIDE, HOLD"),
+         ("CHORDS", "hold ARP", "PADS: MODE, SET, and the pad in hand's TYPE and INV (in SCALE and SHAPE: TYPE); "
+                                "LOOP: BAR, CHORD; PLAY: VOICING, STRUM, CHORDS, BASS; FEEL: STYLE, HUMAN, SUGGEST"),
          ("SEQ", "ARP", "MODE (OFF, RIFF, SHAKE, UP, DOWN, UP/DOWN, RANDOM, CHORD), RATE, RANGE, GATE. "
                          "In SHAKE: MODE, GRAV, SPIN, BOUNCE; MODE, CAGE"),
-         ("TAPE", "SEQ", "TRACK, BARS (1 to 32), SPEED (0.5X, 1X, 2X, REV), TRICK; edit: IN BAR, OUT BAR, SNAP, PITCH")]
+         ("TAPE", "SEQ", "TRACK, BARS (1 to 32), SPEED (0.5X, 1X, 2X, REV), TRICK; edit: IN BAR, OUT BAR, SNAP, PITCH; "
+                         "LANE: BAR, ROOT, SCALE, DEG")]
 
 HOTKEYS = [("PRESETS", "The engine. With EDIT held: the track in hand, T1 to T4."),
            ("ALGORITHM", "One of the engine's eight algorithms. On the FX page the effect, on the SEQ page (or with EDIT held) the sequencer mode."),
-           ("KNOB 1–4", "Home: the engine's four knobs. On a page: its four columns."),
+           ("KNOB 1–4", "Home: the engine's four knobs. On a page: its four columns. On the MIX volume subpage with EDIT held: mute T1 to T4."),
            ("SELECT", "Home: tempo. On a page: the next subpage. With EDIT held: the track's volume."),
            ("MASTER", "Volume of everything. With EDIT held: the track's volume."),
-           ("FX SEL ENV LFO GLO ARP SEQ", "Open that page. HOME goes back."),
+           ("FX SEL ENV LFO GLO ARP SEQ", "Open that page. HOME goes back. FX opens its page on release unless a punch was played."),
+           ("hold FX + white key 1–8", "A punch on the whole mix (see Effects). Hold EDIT first, then FX, for the bypass."),
            ("EDIT", "Pins the knob strip. Writing steps or a riff: a rest."),
            ("EDIT + FX", "Effect on or bypassed."), ("EDIT + SEL", "Mute the track in hand."),
            ("EDIT + ARP", "Hold (latch) on and off."),
-           ("EDIT + GLO", "With keys held: store them as the chord. With none: chords off, or on again."),
+           ("EDIT + GLO", "With keys held (pad keys aside): store them as the chord, or in MODE PADS in the pad in hand. With one or none: chords off, or on again."),
+           ("EDIT + LFO", "DICE: roll the four knobs of the algorithm in hand, near where that algorithm sits."),
+           ("EDIT + ENV", "Back to the knobs before the last roll, and again to the roll."),
            ("EDIT + REC / PLAY", "Cut the track's notes to a clipboard / paste them at the current bar."),
+           ("SAVE", "Save the settings now."),
            ("SAVE + white key", "Load that snapshot, or save to it if it is empty. SAVE + EDIT + key saves over it."),
+           ("SAVE + F#, G#, A#, C#", "Load project 1 to 4, the tape stopped. SAVE + EDIT + key saves to it."),
            ("hold SAVE", "Reset the algorithm's knobs. Two seconds: the engine. Four: every engine and the GLOBAL and KEYS pages."),
            ("hold REC", "Clear the track in hand. Keep holding and it asks CLEAR ALL?: tap REC to clear the whole tape."),
-           ("hold SEQ", "Swap the tape and the step sequencer."), ("hold GLO", "Metronome: CLICK REC, CLICK ON, CLICK OFF."),
+           ("hold ARP", "CHORDS."), ("hold SEQ", "Swap the tape and the step sequencer."), ("hold GLO", "Metronome: CLICK REC, CLICK ON, CLICK OFF."),
            ("hold HOME", "Silence everything (and send CC 123)."),
            ("OCT − / +", "Octave, two each way. Both together: the middle octave."),
            ("hold OCT − and OCT +", "USB host for a keyboard, or back to the computer.")]
@@ -177,9 +186,11 @@ FAQ = [("Will it brick my FM-1?",
        ("How do I go back to stock?",
         "Press Back to official V15 in The Firmware Hub's Official firmware box, or install another custom firmware with its own installer. A22 only saves its own settings."),
        ("Do my settings survive an update?",
-        "Yes, unless a release changes how settings are stored; its notes say so. Your recorded tape is kept either way."),
+        "Yes, unless a release changes how settings are stored; its notes say so. Your recorded tape and your projects are kept either way."),
+       ("Can I keep more than one song?",
+        "Four, as projects: SAVE + EDIT + F#, G#, A# or C# saves the tape and settings to one, and SAVE + the key loads it. Another firmware installed after A22 may write over them, so back them up first with the companion page."),
        ("Can I record it into my computer?",
-        "Yes. Over one USB cable the FM-1 is an audio input (the whole mix at the MASTER volume) and a MIDI port: notes in at their velocity, CC 20 to 23 for the knobs, and the keys, arpeggiator and tape out on channel 1.")]
+        "Yes. Over one USB cable the FM-1 is an audio input (the whole mix at the MASTER volume) and a MIDI port: notes in at their velocity, CC 20 to 23 for the knobs, and each track's notes out on its own channel (T1 on 1 to T4 on 4) with MIDI clock, so a DAW records the tracks apart.")]
 
 
 
@@ -349,7 +360,7 @@ footer .sep { flex: 1 1 auto; }
 .chart td { color: var(--ink-2); }
 .chart thead th { color: var(--ink-2); font-size: 15px; border-top: 0; }
 .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 48px; }
-.two h3 { font-size: 22px; margin: 24px 0 8px; }
+.two h3, .chapter > h3 { font-size: 22px; margin: 24px 0 8px; }
 .two p { color: var(--ink-2); }
 .chapter details { border-top: 1px solid var(--rule-soft); padding: 14px 0; max-width: 72ch; }
 .chapter details:last-of-type { border-bottom: 1px solid var(--rule-soft); }
@@ -416,7 +427,9 @@ DOWN = ('<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v10M3.5 8.5 8 
 KNOB_VARS = ["var(--k1)", "var(--k2)", "var(--k3)", "var(--k4)"]
 
 
-def head(title, desc, extra_style=""):
+def head(title, desc, extra_style="", up=""):
+    """up: "../" for a page in a folder (companion/), so the fonts and the icon are found"""
+    css = CSS.replace('url("fonts/', f'url("{up}fonts/')
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -426,25 +439,25 @@ def head(title, desc, extra_style=""):
 <meta name="description" content="{esc(desc)}">
 <meta property="og:title" content="{esc(title)}">
 <meta property="og:description" content="{esc(desc)}">
-<meta property="og:image" content="img/fm4.png">
+<meta property="og:image" content="{up}img/fm4.png">
 <meta name="theme-color" content="#e2e6eb">
-<link rel="icon" href="img/fm4.png">
-<link rel="preload" href="fonts/BarlowSemiCondensed-Bold.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="preload" href="fonts/BarlowSemiCondensed-Medium.ttf" as="font" type="font/ttf" crossorigin>
-<style>{CSS}{extra_style}</style>
+<link rel="icon" href="{up}img/fm4.png">
+<link rel="preload" href="{up}fonts/BarlowSemiCondensed-Bold.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="preload" href="{up}fonts/BarlowSemiCondensed-Medium.ttf" as="font" type="font/ttf" crossorigin>
+<style>{css}{extra_style}</style>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 """
 
 
-def masthead(current):
+def masthead(current, up=""):
     def link(href, label, key):
         cur = ' aria-current="page"' if key == current else ""
         return f'<a href="{href}"{cur}>{label}</a>'
     return f"""<header class="masthead">
-  <a class="mark" href="./">A22</a>
-  <nav aria-label="Site">{link("manual.html", "Manual", "manual")}{link(SIM, "Simulator", "sim")}{link(REPO, "GitHub", "gh")}</nav>
+  <a class="mark" href="{up or './'}">A22</a>
+  <nav aria-label="Site">{link(up + "manual.html", "Manual", "manual")}{link(up + SIM, "Simulator", "sim")}{link(up + "companion/", "Backup", "companion")}{link(REPO, "GitHub", "gh")}</nav>
 </header>
 """
 
@@ -486,7 +499,7 @@ def front():
     spec = "".join(f"<tr><th scope=\"row\">{esc(k)}</th><td>{esc(v)}</td></tr>" for k, v in [
         ("Sound", "Fourteen engines, eight algorithms each, four live knobs. Eight effects and a master EQ with drive."),
         ("Making music", "A four-track tape with knob automation, a step sequencer, Riff and Shake, an arpeggiator, "
-                         "chord memory and eight snapshots."),
+                         "chord memory, eight snapshots and four projects."),
         ("Pictures", "Every engine draws its own animated colour picture on the FM-1's screen, moving with the sound."),
         ("Connect", "USB audio and MIDI over one cable, MIDI in on the TRS jack, USB host for a keyboard."),
         ("Runs on", "The M-VAVE FM-1, with either flash chip. Not the SMK-37.")])
@@ -658,7 +671,18 @@ def manual():
             REC while it plays overdubs, PLAY starts and stops it. Knobs turned while recording play back as automation. SPEED plays
             it at half or double speed or backwards; TRICK adds a tape brake or stutters.</p>
           <p style="margin-top:12px">Hold REC to clear the track in hand. Keep holding and it asks CLEAR ALL?: tap REC within three
-            seconds of letting go to clear the whole tape. Anything else, or waiting, keeps it.</p></div>
+            seconds of letting go to clear the whole tape. Anything else, or waiting, keeps it.</p>
+          <h3>KEY</h3>
+          <p>A track can play its tape in the key set now. On MIX (SEL), SELECT four times to KEY and turn a track's knob to ON:
+            its notes then follow GLO's ROOT and SCALE from the key they were recorded in, so ROOT up 2 plays the track two
+            semitones up. Between two seven-note scales a note keeps its scale step; otherwise it moves with ROOT and snaps to
+            the new scale. Drum engines (KIT, SKINS) never move and say DRUM.</p>
+          <h3>LANE</h3>
+          <p>The key can change bar by bar. On the tape page, SELECT twice to LANE: BAR (K1) picks a bar, and ROOT, SCALE and
+            DEG (the chord degree) set its entry. Each field holds until a later entry sets it, and unset fields come from GLO.
+            DEG IV in C major plays F, A, C where the tape has C, E, G. Only KEY tracks follow the lane; while the tape plays
+            the header names the key in force (D MAJ . IV), and the live keys and chord memory snap to it. The lane belongs to
+            the whole tape: only CLEAR ALL clears it.</p></div>
         <div><h3>Step</h3>
           <p>Hold SEQ to swap the tape for the step sequencer. REC turns step writing on and off, PLAY runs the pattern,
             SELECT moves the cursor and a tap of EDIT leaves a rest. Up to eight notes a step.</p>
@@ -666,9 +690,29 @@ def manual():
           <p>Modes of the SEQ page (ARP, then ALGORITHM, or hold EDIT and turn ALGORITHM anywhere). RIFF: REC records a sequence
             a note at a time, EDIT leaves a rest, REC finishes; then hold any key and it plays from there, transposed.
             SHAKE: every key drops a ball into a spinning cage that plays its note each time it bounces.</p>
-          <h3>Chord memory</h3>
-          <p>Hold a chord and press EDIT + GLO: each key then plays that shape from itself. The CHORD page can also build chords
-            from the KEYS page's scale, or play a fixed shape.</p></div>
+          <h3>Projects</h3>
+          <p>Four kept beside what plays, each the tape and every setting but TUNE and BRIGHT. SAVE + EDIT + F#, G#, A# or
+            C# (the first black keys from the lowest F) saves to project 1 to 4; SAVE + the key loads it with the tape
+            stopped. Over changed work it asks LOAD P2? AGAIN first: the same keys within three seconds load it. With
+            SAVE held the keys that hold a project light up. Another firmware may write over them: keep them on a
+            computer with the <a href="companion/">companion page</a> (Chrome or Edge, Back up all).</p>
+          <h3>Chords</h3>
+          <p>Hold ARP for CHORDS. In MODE PADS the eight white keys from the lowest F play eight chords in the KEYS page's
+            root, from 24 sets (POP, BALLAD, SOUL, LOFI, JAZZ, CINEMA, HOUSE, DARK), each named on the screen; the other keys
+            play notes. K3 TYPE and K4 INV edit the pad last played, and keys held beside the pads with EDIT + GLO
+            become its chord; edited pads are saved, with projects too. VOICING SMOOTH keeps each chord close to the
+            last. MEMORY: hold a chord and press EDIT + GLO, and
+            each key then plays that shape from itself. SCALE builds chords from the KEYS page's scale, SHAPE plays a fixed
+            one.</p>
+          <p>The chord loop: on CHORDS' LOOP subpage, K1 BAR and K2 CHORD give each bar a pad, REST or none, or hold EDIT and
+            press a chord key to write that pad into the bar and move on. While the tape plays, the chords play on the
+            CHORDS track (T1) and their roots an octave down on the BASS track (T2), each on its own MIDI channel for a
+            DAW; PLAY's CHORDS and BASS move them or turn them off. The loop is never recorded, and every note it starts
+            ends when the tape stops or jumps. On MIX, OUT turns a track to MIDI: it sends what it plays and stays
+            silent, and HOME says MIDI.</p>
+          <p>FEEL, the fourth subpage: STYLE plays the loop's chords held (BLOCK), struck every eighth (PULSE), rolled up
+            after the bass (UP) or between the beats (OFFBEAT). HUMAN puts the loop's and the pads' notes a little late and
+            soft, up to 25 ms. SUGGEST outlines in gold the pads that follow the one last played, and blinks their keys.</p></div>
       </div>
     </section>
 
@@ -678,6 +722,13 @@ def manual():
         much it sends, while FILTER, LOFI and THUMP work on the whole mix. The master bus has its own
         three-band EQ and drive.</p>
       <table class="chart"><thead><tr><th>Effect</th><th>What it is</th><th>Knobs</th></tr></thead><tbody>{fx}</tbody></table>
+      <h3>PUNCH</h3>
+      <p>Hold FX and one of the eight white keys from the lowest F to hit the whole mix for as long as the key is held:
+        1 BRAKE, 2 ST 1/8, 3 ST 1/16, 4 ST 1/32 (stutters at TEMPO), 5 LPF and 6 HPF (a sweep over a beat), 7 CRUSH,
+        8 GATE (1/16). A second punch key replaces the first, the key keeps its punch after FX is let go, and a strip at the
+        bottom of the screen lights the one held. FX tapped alone still opens the FX page.</p>
+      <p style="margin-top:12px">While the tape records, a punch goes on the track in hand and plays back on the whole mix. CUT,
+        PASTE and clear treat it like a knob move, and a punch held by hand wins over the tape's.</p>
     </section>
 
     <section class="chapter" id="pages" aria-labelledby="h-pages">
@@ -693,8 +744,9 @@ def manual():
           It only goes one way: the FM-1 isn't a sound card.</p></div>
         <div><h3>MIDI in</h3><p>Over USB or the TRS jack, on any channel: notes at their velocity, CC 20 to 23 for the four knobs,
           CC 123 to stop every note.</p></div>
-        <div><h3>MIDI out</h3><p>Over USB on channel 1: the notes of the keys, the arpeggiator and the tape, and CC 20 to 23 as the
-          knobs turn. Notes that came in over MIDI aren't sent back out.</p></div>
+        <div><h3>MIDI out</h3><p>Over USB, a channel per track (T1 on 1 to T4 on 4), so a DAW records the tracks apart: tape and
+          step notes on their track's channel, the keys, chords and arpeggiator on the track in hand's, CC 20 to 23 as the
+          knobs turn, and MIDI clock at TEMPO with Start and Stop. Notes that came in over MIDI aren't sent back out.</p></div>
         <div><h3>USB host</h3><p>Hold OCT − and OCT + for a second and the port turns host for a USB-MIDI keyboard with its own power
           or a powered hub. Hold both again to go back.</p></div>
       </div>
@@ -723,6 +775,96 @@ def manual():
 """
 
 
+# the backup page: fm1-base's companion page (base/web/companion/index.html, MPL-2.0: its markup from the status line
+# on and its script, unchanged) in A22's catalogue: the site's head, masthead and footer, A22's words above it, and
+# its classes drawn in the site's tokens
+COMPANION_CSS = """
+.companion { max-width: 860px; margin: 0 auto; padding: clamp(36px, 7vh, 72px) var(--gutter) clamp(56px, 9vw, 112px); }
+.companion > h1 { font-size: clamp(44px, 6vw, 64px); line-height: .95; letter-spacing: -0.02em; }
+.companion > .lede { font-size: clamp(20px, 2.2vw, 24px); line-height: 1.3; color: var(--ink-2); max-width: 34em;
+  margin: 16px 0 32px; }
+.companion h2 { font-size: 30px; margin: 0 0 14px; }
+.companion h3 { font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2);
+  margin: 22px 0 4px; }
+.companion p { margin: 0 0 12px; }
+.companion .status { position: relative; background: var(--sheet); border-radius: 3px; padding: 14px 18px 14px 40px;
+  margin: 0 0 18px; box-shadow: 0 1px 0 var(--rule); }
+.companion .status::before { content: ""; position: absolute; left: 18px; top: 23px; width: 9px; height: 9px;
+  border-radius: 50%; background: var(--k2); }
+.companion .status.err::before { background: var(--k4); }
+.companion .status p { margin: 0; }
+.companion #alert { font-weight: 700; }
+.companion #alert:empty { display: none; }
+.companion .card { background: var(--sheet); border-radius: 3px; padding: 24px clamp(18px, 3vw, 28px); margin: 0 0 18px;
+  box-shadow: 0 1px 0 var(--rule); }
+.companion button, .companion label.pick { font: 700 18px/1 var(--face); display: inline-flex; align-items: center;
+  gap: 8px; padding: 14px 22px; border-radius: 3px; border: 1px solid var(--ink); background: var(--ink);
+  color: var(--sheet); cursor: pointer; transition: background-color .15s ease-out, border-color .15s ease-out; }
+.companion button:hover, .companion label.pick:hover { background: #2b3038; border-color: #2b3038; }
+.companion button:active, .companion label.pick:active { transform: translateY(1px); }
+.companion button.plain, .companion label.pick { background: transparent; color: var(--ink); border-color: var(--rule); }
+.companion button.plain:hover, .companion label.pick:hover { background: var(--paper); border-color: var(--ink); }
+.companion button.small, .companion label.pick.small { font-size: 15px; padding: 8px 12px; }
+.companion button:disabled, .companion label.pick.off { opacity: .4; cursor: default; transform: none; }
+.companion button.plain:disabled:hover { background: transparent; border-color: var(--rule); }
+.companion label.pick input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.companion label.pick:focus-within { outline: 2px solid var(--ink); outline-offset: 3px; }
+.companion .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.companion progress { appearance: none; width: 100%; height: 6px; margin: 14px 0 4px; border: 0; border-radius: 3px;
+  background: var(--rule-soft); color: var(--ink); }
+.companion progress::-webkit-progress-bar { background: var(--rule-soft); border-radius: 3px; }
+.companion progress::-webkit-progress-value { background: var(--ink); border-radius: 3px; }
+.companion progress::-moz-progress-bar { background: var(--ink); }
+.companion [hidden] { display: none !important; }
+.companion dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 20px; margin: 0; }
+.companion dt { color: var(--ink-2); }
+.companion dd { margin: 0; overflow-wrap: anywhere; }
+.companion .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.companion .chip { font-size: 14px; border: 1px solid var(--rule); border-radius: 2px; padding: 0 8px; }
+.companion table { font-size: 17px; }
+.companion td { border-top: 1px solid var(--rule-soft); padding: 10px 6px 10px 0; vertical-align: middle; }
+.companion tr:last-child td { border-bottom: 1px solid var(--rule-soft); }
+.companion td:first-child { font-weight: 700; }
+.companion td.num { color: var(--ink-2); white-space: nowrap; }
+.companion td.acts { text-align: right; padding-right: 0; }
+.companion td.acts .row { justify-content: flex-end; gap: 6px; }
+.companion .opt { display: flex; gap: 10px; align-items: flex-start; margin: 16px 0 0; color: var(--ink-2); }
+.companion .opt input { margin-top: 7px; accent-color: var(--ink); }
+.companion .param { display: grid; grid-template-columns: minmax(7rem, 1fr) 2fr minmax(5.5rem, auto); gap: 12px;
+  align-items: center; padding: 6px 0; }
+.companion .param input[type=range] { width: 100%; accent-color: var(--ink); }
+.companion .param input[type=number], .companion .param select { font: inherit; width: 100%; padding: 4px 8px;
+  border: 1px solid var(--rule); border-radius: 3px; background: var(--paper); color: var(--ink); }
+.companion .param .ro { color: var(--ink-2); }
+.companion .small { color: var(--ink-2); font-size: 15px; }
+.companion ul.report { margin: 10px 0 0; padding-left: 20px; font-size: 15px; }
+@media (max-width: 34rem) {
+  .companion .param { grid-template-columns: 1fr 1fr; } .companion .param .ctl { grid-column: 1 / -1; grid-row: 2; }
+  .companion td.num { display: none; }
+}
+"""
+
+
+def companion():
+    with open(os.path.join(ROOT, "base", "web", "companion", "index.html"), encoding="utf-8") as f:
+        src = f.read()
+    body = src[src.index('<div class="status"'):src.index("</main>")]
+    script = src[src.index('<script type="module">'):src.rindex("</script>") + len("</script>")]
+    return head("A22 backup", "Keep A22's four projects on a computer: download one, send one back, or back them all up "
+                "in one zip. Chrome or Edge.", COMPANION_CSS, up="../") + masthead("companion", up="../") + f"""<!-- fm1-base's companion page (base/web/companion/index.html, MPL-2.0: Henri David, Charles Vestal), drawn in A22's
+     catalogue by tools/build_site.py; its markup from the status line on and its script are as fm1-base has them -->
+<main id="main" class="companion">
+<h1>Backup</h1>
+<p class="lede">Keep your four projects on this computer: download one, send one back, or back them all up in one zip
+and put them back later. Plug the FM-1 in with a USB data cable, stop the tape, and press Connect. Chrome or Edge,
+nothing to install.</p>
+{body}</main>
+""" + footer() + script + """
+</body>
+</html>
+"""
+
+
 def main():
     if len(sys.argv) != 2:
         raise SystemExit(__doc__)
@@ -738,10 +880,16 @@ def main():
         shutil.copy(os.path.join(ROOT, "docs", "img", "a22", pic + ".png"), os.path.join(out, "img"))
     shutil.copytree(os.path.join(ROOT, "site", "fonts"), os.path.join(out, "fonts"))
     shutil.copytree(os.path.join(ROOT, "web"), os.path.join(out, "sim"))
+    # fm1-base's companion page (the projects as files: backup and restore over Web MIDI), and the port finder it
+    # imports from the site's top (../fm1ports.js), as fm1-base's own sites lay them out
+    shutil.copytree(os.path.join(ROOT, "base", "web", "companion"), os.path.join(out, "companion"))
+    with open(os.path.join(out, "companion", "index.html"), "w") as f:
+        f.write(companion())                    # (fm1-base's page, in A22's catalogue)
+    shutil.copy(os.path.join(ROOT, "base", "web", "fm1ports.js"), out)
     os.makedirs(os.path.join(out, "dist"))
     shutil.copy(os.path.join(ROOT, "dist", "a22.rfm1"), os.path.join(out, "dist"))
     open(os.path.join(out, ".nojekyll"), "w").close()
-    print(f"wrote {out}: index.html, manual.html, img/ ({len(ENGINES)} screens), fonts/, sim/, dist/a22.rfm1")
+    print(f"wrote {out}: index.html, manual.html, img/ ({len(ENGINES)} screens), fonts/, sim/, companion/, dist/a22.rfm1")
 
 
 if __name__ == "__main__":

@@ -5,12 +5,190 @@ A22's own history starts here. It is derived from h1 as of its 0.3.0; h1's histo
 
 ## Unreleased
 
-Not released yet.
+**Chord pads**
+- **Hold ARP** opens CHORDS, a page of its own; GLO's CHORD subpage moved there, and EDIT + GLO works as before.
+- MODE **PADS**: the eight white keys from the lowest F play eight chords, from 24 sets (POP, BALLAD, SOUL, LOFI, JAZZ,
+  CINEMA, HOUSE, DARK, three each), in the KEYS root or the lane's while the tape plays. The screen shows each chord and
+  its numeral. The tape, STEP, the arpeggiator, HOLD, STRUM and MIDI out get the notes. On KIT and SKINS the keys stay
+  drums.
+- VOICING **SMOOTH**: each chord takes the inversion closest to the last one.
+- CHORD PLAY shows the last chord on a keyboard.
+- The set is kept in a byte the saved state had spare; with sprint 2 the state became version 6 (below). Before it,
+  older firmware read PADS as OFF and SMOOTH as CLOSE.
+- Fixed: HOLD switched on while a key or a MIDI note was held left it sounding after HOLD was off again. HOLD now
+  keeps it, and MIDI's all notes off ends a MIDI one.
+- `tests/pads.c` and `tests/pads.txt`. Not yet timed on an FM-1.
+
+**CYCLE: KEYS out, for flash**
+- CYCLE's KEYS bank (piano and electric piano as single cycles, which keep neither a piano's attack nor its decay;
+  ELECTRIC and FM-4 play keys) is taken out: 16.5 KB of flash for the chord loop. Its two places are now **STR+RD**
+  and **STEP-S+R**: STRING on the left and REED on the right, SPREAD bringing the reed in (at 0 they are STRING).
+  The other three banks are the same to the bit. A song saved on KEYS or STEP-KEY plays the blend.
+
+**Your own chord pads**
+- CHORDS' K3 **TYPE** and K4 **INV** edit the pad last played. Keys held beside the pads with **EDIT + GLO** store
+  their chord in it, named when it is a known one (`PAD 1 F# MAJ`), MEM when not. An edited pad has a gold dot.
+- SET over edited pads asks `NEW SET? TURN AGAIN`: a second turn, after a pause and within three seconds, takes the
+  new set.
+- The saved state is version 6: version 5 with the edited pads appended. Settings and projects saved by earlier
+  releases load as before. **Firmware older than this cannot read settings or projects saved by it**: it starts with
+  its defaults, and its project load refuses them.
+
+**The chord loop**
+- A chord progression on the tape, to drive a DAW. CHORDS' new second subpage, **CHORD LOOP**: K1 BAR and K2 CHORD
+  (a pad, REST or none) for each bar; **EDIT + a chord key** writes that pad to the bar, plays it and moves on. Eight
+  cells show the bars with their chords and the playhead.
+- While the tape plays, the chord in force plays on the **CHORDS** track (T1) and its root an octave down on the
+  **BASS** track (T2), each on its track's MIDI channel; CHORD PLAY's K3 and K4 choose OFF or T1 to T4. It is never
+  recorded, and every note it starts ends, whatever stops or moves the tape. A drum engine on either sends MIDI only.
+  TAPE LANE marks a chord bar with its pad (P3), the deck's header names the chord sounding, and a chord in the scale
+  gives its bar the degree KEY tracks follow, unless the bar has a DEG.
+- **MIX OUT** (MIX's sixth subpage): a track can send MIDI and stay silent, for the keys, the arpeggiator, STEP, the
+  tape and the loop; it takes no voices. HOME's top bar says MIDI in gold on such a track, and a key played on it with
+  no computer listening says `MIDI ONLY: NO USB`.
+- The chords are kept in the tape's lane entries, in a byte older firmware zeroes: it loads the tape without them. The
+  tracks and MIX OUT are kept in the saved state's spare bytes. `tests/loop.c` and `tests/loop.txt`. Not yet timed on an
+  FM-1 or recorded in a DAW.
+
+**Chord feel**
+- CHORDS' fourth subpage, **FEEL**. **STYLE** plays the loop's chord and bass held for the bar (BLOCK, as before),
+  struck again every eighth (PULSE), rolled up a sixteenth a note after the bass (UP), or only on the eighths between
+  the beats (OFFBEAT; 6/8 in dotted quarters, 7/8 as 2+2+3). **HUMAN** puts each note of the loop, and each of a pad's notes after its lowest, up to 25 ms late and up
+  to 30 softer, note by note; chord memory and single keys stay as played. **SUGGEST** outlines in gold up to three
+  pads that follow the pad in hand well, one a root, a fifth down first, and blinks their keys.
+- Saved in the settings' spare bytes: no new version, and older firmware ignores them. At STYLE BLOCK and HUMAN 0 the
+  loop sends what it did, to the byte. `tests/feel.c` and `tests/feel.txt`. Not yet timed on an FM-1 or recorded in a DAW.
+
+**USB audio stems**
+- The USB audio input has ten channels: the mix on 1 and 2 as before (the same to the bit), and T1 to T4 on 3-4, 5-6,
+  7-8 and 9-10. Each track is taken as it goes into the mix, after its volume and pan, with the limiter's gain and
+  MASTER as the mix has them; the effect, the master bus, TRICK, the punches and the metronome are on the mix only, so
+  the tracks are dry. None of the stem work runs unless a computer is recording. A DAW sees a track per channel;
+  `tools/a22_stems.py REC.wav --split DIR` splits a ten-channel recording into stereo files. Like h1's (its PR #73).
+- `tests/stems.c` checks the core alone: each track on its own pair and nowhere else, a muted one silent, the mix the
+  same to the bit with stems taken or not, nothing written while nobody records, and with the master bus flat the stems
+  adding up to the mix to 0.3%, a loud chord bringing the limiter in. `tests/stems.txt` and `tools/a22_stems.py` check
+  the same through fm1-base's simulator, MASTER at half; the fuzz records stems through a ring that wraps at an odd place.
+- Costs: the USB audio ring grows from 2 KB to 10 KB and the stems take 2 KB, 11,024 B of SRAM in all (10,200 B free,
+  2 KB past the 8 KB spare the build keeps); the image grows by 1,616 B to 556,240 B of the 581,564 B slot.
+
+**Projects** ([#12](https://github.com/abektes/a22/issues/12); docs/PLAN-projects.md)
+- Four projects kept on the FM-1 beside what plays, each the tape and every setting (the snapshots too) but TUNE and
+  BRIGHT. SAVE + EDIT + F#, G#, A# or C# saves to project 1 to 4, playing or not, but not while a take goes in. SAVE +
+  the key loads it, with the tape stopped. Over work changed since the last project save or load it asks first
+  (LOAD P2? AGAIN: the same keys within three seconds). The load silences the sound as hold HOME does (CC 123 out),
+  and the project's tape and settings then play and save themselves as always. With SAVE held, the keys that hold a
+  project light up; the screen reader says each project toast.
+- In flash: five slots of five sectors at 0xAF000..0xC7FFF (four projects and a spare), just under the tape's ring.
+  A save goes into the spare with its header written last, so a power-off part-way leaves the old copy; another
+  firmware's bytes there count as an empty slot. 0x97000..0xAEFFF stays free.
+- Over USB: fm1-base's companion services (`companion = true`) list `project1.a22` to `project4.a22` as files. The site's new
+  companion page backs them up into one zip and puts them back, and `base/tools/fm1_companion.py` does the same from a
+  terminal. A project file put back under any number becomes that project; one whose body doesn't match its header is
+  refused. Back them up before installing another firmware: it may write over them.
+- Tests: `tests/projects.txt` (slots, a power-off mid-save, foreign bytes, a take mid-save, a full tape, a delete
+  through a restart), `tests/projload.txt` (loading stopped and while playing, refusals, a restart after),
+  `tests/projpanel.txt` (the keys, the question, the lights) and `tests/projfiles.py` (the companion's list, read,
+  write, delete, a put cut short, busy, a panel save winning over a put); `tests/state.c` checks that TUNE and BRIGHT
+  stay.
+- On the FM-1 (CI test packages, no crash): saves while playing LATE 0 and HELD 0, a load LATE 0, projects kept
+  through a power cycle, the companion's list, get, put and delete; idle 12-16% by effect; eight-note chords on all
+  112 algorithms under PLATE 49.9% average, peak 74% (PERC GAMELAN); the jam's peak 77%, LATE 0.
+- Costs, on top of the stems: the image grows by 7,296 B to 563,536 B of the 581,564 B slot (projects and fm1-base's
+  companion with its files); 864 B more SRAM, 9,336 B free (1,144 B past the 8 KB spare the build keeps).
 
 **PUNCH**
 - LPF and HPF sweep over a beat of TEMPO instead of a bar, so they bite as soon as the key is down: at 118 BPM the LPF
   is at 250 Hz in half a second (it was still above 2 kHz a second in). The README's LPF said it opened from dull; it
   closes from bright.
+
+## 0.7.2
+
+Identity `FM-1_4122000702`. Released 2026-11-27. Performance and the newer fm1-base: SHIFT and TANK asleep again, saving
+without a gap in the sound, the panel's own setup for the newer FM-1s, and seven engines rendering from RAM. Run on one
+FM-1 (CI's test packages of the same code, each step on its own), no crash recorded:
+- the image is 554,624 B of the 581,564 B slot; SRAM keeps 21,224 B free (13 KB past the 8 KB spare);
+- with nothing playing 11-15% of the audio time by effect and 63 frames a second; SHIFT 12% after notes through it (16%
+  on 0.7.1);
+- eight-note chords on all 112 algorithms under PLATE: 49.5% of the audio time on average, peak 73% (PERC GAMELAN), 45
+  frames a second on average;
+- a four-layer loop jam (SHAPER, ELECTRIC, KIT, STACK) peaks at 75% (91% before the renders moved to RAM), 21-25
+  frames a second, no late audio;
+- SAVE with the tape playing: no audio half late, twice (one on 0.7.1); switched off and on, the FM-1 came back with
+  what was saved, and the tape played.
+
+Settings and the tape saved by 0.1.0 to 0.7.1 load as before: the state is still version 5 and the tape's format is
+unchanged. Owners of a newer FM-1 (UC25HQ80 flash): please report how the screen looks.
+
+**Audio time**
+- SHIFT and TANK fall asleep again on the FM-1 once nothing sounds, as 0.6.0 meant them to: about 5 points of the audio
+  time back with nothing playing. The FM-1 keeps denormals, so a filter's state decaying with nothing coming in stopped at
+  the smallest float (1.4e-45, read off an FM-1 for SHIFT) and never reached the 0 their sleep waited for: SHIFT, from
+  every start with it chosen, ran at 16% of the audio time instead of 11% until another effect was chosen and back.
+  States below 1e-20 (-400 dB) are now 0 for the sleep's test, in DELAY, SHIFT and TANK; the sound is otherwise the
+  same. `tests/sleep.c` (`denormals`) runs the four echo effects with denormals kept, as the FM-1 does.
+- Dense loop jams have more room: seven engines (PERC, FM-4, SHAPER, STACK, HAZE, ELECTRIC and KIT) render their voices
+  from RAM instead of flash, out of the way of the instruction cache the screen's drawing shares. On the FM-1 a
+  four-layer jam of SHAPER, ELECTRIC, KIT and STACK peaks at 75% of the audio time instead of 91%, and the screen keeps
+  21-25 frames a second instead of 15-18; eight-note chords on each of those engines peak 1-2 points lower. ANALOG and
+  MONO, still in flash, peak about 2 points higher. The sound is the same to the bit.
+
+**Saving**
+- Saving no longer stops the sound for a moment. A save erases a 4 KiB sector of flash first: that ran as one stretch
+  of about 18 ms with the interrupts off, so SAVE with the tape playing, and the tape's own flash made ready after a
+  stop, left an audio half unplayed. The erase now goes in steps of about 1 ms with the sound running between them
+  (fm1-base's sliced erase). A flash part that can't pause an erase is waited out as before; PERF's new HELD says how
+  many erases did that since the start.
+
+**Screen**
+- The panel gets its own full setup at start (porch, gate voltages, VCOM, supplies, 60 Hz, gammas), as M-VAVE's
+  firmware sends it. Newer FM-1s (with the UC25HQ80 flash) showed washed-out colours or a blank screen without it
+  (h1 0.3.1 found the same). On an older FM-1 nothing changes. Owners of a newer FM-1: please report how the screen
+  looks.
+
+**Platform**
+- Built on fm1-base `3039770` (2026-11-26, was `c8e0599`) and felucca-bsp `fdd709f`. What A22 gets from it: USB host
+  resets that wait longer for a keyboard slow to answer, and a keyboard's bulk MIDI endpoint declaring a high-speed size
+  taken (a Casio PX-160 said NOT MIDI: jakehandy/h1#54, #72); MIDI to a computer that is not reading dropped instead of
+  queued (A22 sends clock all the time); MASTER no longer zippering while USB audio is full; a SysEx stream that was
+  never ended let go.
+
+## 0.7.1
+
+Identity `FM-1_4122000701`. Released 2026-11-26. Fixes from h1's issues that apply to A22 too: SAVE while the music
+plays, the tape's flash made ready a sector at a time, and the white keys left to the player off the SEQ page. Run on
+one FM-1 (CI's test package of the same code, 4f839c3), no crash recorded:
+- the image is 554,928 B of the 581,564 B slot; with nothing playing 11% of the audio time and 63 frames a second, as
+  0.7.0;
+- with a take playing, the white keys lit only the notes sounding on HOME, and the tape's place on the SEQ page;
+- SAVE pressed with the tape playing, after the engine was changed: one audio half late in that moment (none before or
+  after). Switched off and on with the tape still playing, the FM-1 came back on that engine, and the tape played;
+- the ring moved to its next slot over dense overdubs and, stopped, erased the old one: 5 sectors, at most 18.6 ms of
+  erase in one frame (one sector; five in one frame before).
+
+Settings and the tape saved by 0.1.0 to 0.7.0 load as before: the state is still version 5 and the tape's format is
+unchanged.
+
+**Panel**
+- The white keys show the tape or the step pattern, with its place running across, only on the SEQ page (and while
+  steps are written). Anywhere else they light the notes that sound, as they do with nothing playing: a pattern's or a
+  tape's place running over the keys was hard to play against (jakehandy/h1#49, as h1 0.3.1 does). `tests/tracks.c`.
+
+**Saving**
+- SAVE saves the settings at once, even while the tape or the step pattern plays, and says SAVED. Since 0.4.0 a save
+  waited for silence, so settings changed while the music kept going were lost if the FM-1 was switched off before it
+  stopped, SAVE or not (the step pattern, the mixer, snapshots, engines and knobs; the tape itself was kept). A save
+  erases flash, which can stall the sound for a moment; after SAVE that now happens at once, playing or not. Changes
+  without SAVE still wait for silence. As h1 0.3.1 does for jakehandy/h1#39's steps. `tests/statesave.txt`.
+- The tape's flash is made ready a sector a frame. Once the tape stopped and nothing sounded, A22 erased a whole slot
+  of its ring, five 4 KB sectors, in one go: the sound and the keys stalled for the lot, so a key struck just then came
+  late, and the key lights could flicker (what h1 heard as a crackle at the start of play and a dropout with the LEDs
+  flickering, jakehandy/h1#64 and #58). Each sector now goes in a frame of its own, as h1 0.3.1 does, after a start
+  that failed too. The tape and where it is kept are unchanged. `tests/ringerase.txt`.
+
+**Inside**
+- The PERF line (MIDI CC 119 to a listening screen reader) ends with `ERASE n max`: the ring's sector erases since the
+  last PERF, and the most erase time in one frame, in microseconds. `tools/fm1_profile.py` prints it.
 
 ## 0.7.0
 

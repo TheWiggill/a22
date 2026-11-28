@@ -1,0 +1,70 @@
+# The chord loop in fm1-base's host simulator: the device app, the platform simulated.
+#   ./build.sh --host, then app/build/host/a22_host tests/loop.txt app/build/host
+# ARP held opens CHORDS, SELECT turns to LOOP (said); EDIT + the chord keys writes PAD 1, 4, 2 and 3 to bars 1 to 4
+# (POP 1 in C: C, F, G, A MIN). PLAY sends Start, then each bar's chord on channel 1 (at velocity 100) and its root an
+# octave down on channel 2, each chord's offs before the next; PLAY again sends Stop and the last chord's offs.
+# Never presses SAVE.
+wait 600
+listen
+press ARP
+wait 800
+release ARP
+wait 400
+spin SELECT 1
+wait 600
+said LOOP
+press EDIT
+wait 100
+key 0 down
+wait 100
+key 0 up
+key 6 down
+wait 100
+key 6 up
+key 2 down
+wait 100
+key 2 up
+key 4 down
+wait 100
+key 4 up
+wait 100
+release EDIT
+wait 400
+shot chordloop.png
+out
+tap PLAY
+wait 300
+expect_out USB FA 00 00
+expect_out USB 90 30 64
+expect_out USB 90 34 64
+expect_out USB 90 37 64
+expect_out USB 91 24 64
+wait 2100
+expect_out USB 80 30 00
+expect_out USB 81 24 00
+expect_out USB 90 35 64
+expect_out USB 90 39 64
+expect_out USB 90 3C 64
+expect_out USB 91 29 64
+wait 2050
+expect_out USB 90 37 64
+expect_out USB 90 3B 64
+expect_out USB 90 3E 64
+expect_out USB 91 2B 64
+wait 2050
+expect_out USB 90 39 64
+expect_out USB 90 3C 64
+expect_out USB 90 40 64
+expect_out USB 91 2D 64
+out
+tap PLAY
+wait 300
+expect_out USB FC 00 00
+expect_out USB 80 39 00
+expect_out USB 80 3C 00
+expect_out USB 80 40 00
+expect_out USB 81 2D 00
+spin SELECT 1
+wait 600
+said PLAY
+shot chordplay_loop.png

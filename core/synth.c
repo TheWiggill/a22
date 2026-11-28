@@ -30,7 +30,7 @@ static const f32 algo_gain[][NALGO] = {
     /* 9 PERC      */ {1.12f, 1.32f, 1.14f, 1.38f, 2.10f, 1.10f, 1.14f, 1.92f},
     /* 10 WAVE     */ {0.47f, 0.50f, 0.52f, 1.08f, 0.49f, 0.54f, 0.52f, 0.48f},
     /* 11 CHIP     */ {0.50f, 0.53f, 0.39f, 0.55f, 0.50f, 0.52f, 1.10f, 0.58f},
-    /* 12 CYCLE    */ {0.484f, 0.467f, 0.465f, 0.480f, 0.477f, 0.461f, 0.460f, 0.473f},
+    /* 12 CYCLE    */ {0.484f, 0.467f, 0.476f, 0.480f, 0.477f, 0.461f, 0.469f, 0.473f},   /* (the blends: STRING's and REED's mean) */
     /* 13 SKINS    */ {1.040f, 0.875f, 1.308f, 0.854f, 0.927f, 0.788f, 1.166f, 0.797f},
 };
 typedef char a22_gain_rows[sizeof algo_gain / sizeof algo_gain[0] == NINST ? 1 : -1];
@@ -68,7 +68,7 @@ static uint32_t blkno = 16;
 /* The block an engine's own clocks (ELECTRIC's tremolo and wow, STACK's and HAZE's drift, ANALOG's and MONO's PWM:
  * b->step in their block) last moved in. Per engine, not per track: an engine on two tracks ran them twice as fast. */
 static uint32_t inst_adv[NINST], inst_steps[NINST];
-uint32_t eng_clock_steps(int inst) { return inst >= 0 && inst < NINST ? inst_steps[inst] : 0u; }
+SMALL uint32_t eng_clock_steps(int inst) { return inst >= 0 && inst < NINST ? inst_steps[inst] : 0u; }
 static uint32_t lfo_rng = 0x1F0C1F0Cu;
 static f32 run_time, blk_time;
 static uint32_t stamp_ctr;
@@ -92,11 +92,11 @@ static volatile uint32_t ev_w, ev_r;
 /* The queue's last 8 slots are kept for note-offs: full, it dropped whatever came, a note-off too, and that note hung.
  * What it drops is counted (eng_events_dropped). */
 static uint32_t ev_dropped;
-uint32_t eng_events_dropped(void) { return ev_dropped; }
+SMALL uint32_t eng_events_dropped(void) { return ev_dropped; }
 static void post(uint32_t e)
 {
     uint32_t w = ev_w, nx = (w + 1u) & 63u, used = (w - ev_r) & 63u;
-    if (nx == ev_r || (used >= 63u - 8u && ((e >> 8) & 255u) != EV_NOTE_OFF)) {
+    if (nx == ev_r || (used >= 63u - 8u && ((e >> 8) & 255u) != EV_NOTE_OFF && ((e >> 8) & 255u) != EV_PAD_OFF)) {
         ev_dropped++;
         return;
     }
@@ -109,7 +109,7 @@ void eng_post_note(int on, int note, int vel, int from_midi)
     post(((uint32_t)(on ? EV_NOTE_ON : EV_NOTE_OFF) << 8) | ((uint32_t)note & 127u) |
          ((uint32_t)iclamp(vel, 1, 127) << 16) | (from_midi ? 1u << 23 : 0u));
 }
-void eng_post_auto(int knob, int val)
+SMALL void eng_post_auto(int knob, int val)
 {
     post(((uint32_t)EV_AUTOMATION << 8) | ((uint32_t)(knob & 3)) | ((uint32_t)iclamp(val, 0, 100) << 16));
 }
@@ -158,7 +158,7 @@ static void mout_live(int on, int note, int vel)
     live_chs[note] = 0;
 }
 
-void dsp_init(void)
+SMALL void dsp_init(void)
 {
     int i;
     for (i = 0; i <= SIN_N; i++)
@@ -167,7 +167,7 @@ void dsp_init(void)
 
 /* ---- scales --------------------------------------------------------------------------- */
 
-int scale_snap(int note)                         /* (to the lane's key while the tape plays: eng_key_live) */
+SMALL int scale_snap(int note)                         /* (to the lane's key while the tape plays: eng_key_live) */
 {
     uint8_t k = eng_key_live();
     uint32_t mask = SCALE_MASK[key_scale(k)];
@@ -375,8 +375,8 @@ static void voice_on_ex(int note, int part, int trk, int seq, int vel)
     const Blk *b;
     f32 was_l, was_r;
     int i, j, inst = PART_INST(part), mono = insts[inst]->mono, legato = 0;
-    if (note < 0 || note > 127 || !part_ok((uint32_t)part))
-        return;
+    if (note < 0 || note > 127 || !part_ok((uint32_t)part) || (st.spare[0] >> (trk & 3) & 1u))
+        return;                                  /* (MIX OUT MIDI: the track sends its notes and sounds none) */
     /* monophonic legato priority (e.g. MONO) */
     if (mono) {
         for (i = 0; i < NVOICE && !v; i++)
@@ -387,7 +387,8 @@ static void voice_on_ex(int note, int part, int trk, int seq, int vel)
     }
     /* retrigger matching sounding note on same track/part */
     for (i = 0; i < NVOICE && !v; i++)
-        if (voices[i].stage && voices[i].gate && voices[i].note == note && voices[i].part == part && voices[i].trk == trk)
+        if (voices[i].stage && voices[i].gate && voices[i].note == note && voices[i].part == part && voices[i].trk == trk &&
+            (voices[i].seq == 2) == (seq == 2))  /* (the chord loop's are its own: a key let go never ends them) */
             v = &voices[i];
     /* free slot */
     for (i = 0; i < NVOICE && !v; i++)
@@ -500,6 +501,9 @@ static const uint8_t GRID_TICKS[3]   = {48, 24, 12};
 static const f32 RATE_TICKS[6]       = {96.0f, 48.0f, 32.0f, 24.0f, 16.0f, 12.0f};
 
 int seq_bar_ticks(void)  { return METER_TICKS[st.seq[2] < 5 ? st.seq[2] : 0]; }
+/* bit e: the bar's eighth e starts a beat (6/8 counts dotted quarters, 7/8 is 2+2+3); STYLE OFFBEAT plays the rest */
+static const uint16_t METER_BEATS[5] = {0x55, 0x15, 0x155, 0x09, 0x15};
+int eng_beat(int e) { return e >= 0 && e < 16 && (METER_BEATS[st.seq[2] < 5 ? st.seq[2] : 0] >> e & 1u); }
 int seq_grid_ticks(void) { return GRID_TICKS[st.seq[4] < 3 ? st.seq[4] : 1]; }
 int seq_accent(int tick)
 {
@@ -941,7 +945,7 @@ static void tape_bounds(f32 *in_t, f32 *out_t)
  * holds it. */
 static uint8_t tape_sent[NTRACK][128];
 static uint8_t tape_pitch_n[NTRACK][128];
-static void tape_sent_clear(void)
+static SMALL void tape_sent_clear(void)
 {
     int t, p;
     for (t = 0; t < NTRACK; t++)
@@ -963,15 +967,22 @@ static void tape_offs(int trk)                   /* the offs of what the tape le
 }
 
 /* ---- the key lane: a ROOT, SCALE and DEG a bar, which KEY-on tracks follow --------------------------------------
- * An entry is a LEV_KEY event in the tail, at its bar's first tick + LEV_TAIL, LEV_GLOBAL, track 0, part 0: d1 the
- * ROOT (0-11, 127 none), d2 the SCALE (0-7, 15 none) in bits 0-3 and the DEG (0-6, 7 none) in bits 4-6. It keeps its
+ * An entry is a LEV_KEY event in the tail, at its bar's first tick + LEV_TAIL, LEV_GLOBAL, track 0: d1 the ROOT (0-11,
+ * 127 none), d2 the SCALE (0-7, 15 none) in bits 0-3 and the DEG (0-6, 7 none) in bits 4-6, part the CHORD (1-8 a
+ * pad, 9 REST, 0 none: older firmware's loader zeroes it, so it drops the chords and nothing else). It keeps its
  * tick when METER changes, and applies from the bar it then falls in; two in one bar: the later tick's.
  * lane_rs and lane_dg are each bar's fields in force, each from the latest entry at or before the bar that sets it
  * (no wrap): root | scale << 4 (15: none, GLO's), and DEG (0 = I). GLO fills in as they are read, so turning GLO's
- * ROOT or SCALE needs no rebuild; an entry set, the tape loaded or cleared, or METER moved does (lane_build). */
+ * ROOT or SCALE needs no rebuild; an entry set, the tape loaded or cleared, or METER moved does (lane_build).
+ * A bar's CHORD is in force until a later bar's (lane_ch: + 1, 0 none; lane_cf: the bar that set it, 0xFF none). A
+ * bar's DEG is its own DEG, else its own chord's place in its scale (a pad rooted on the scale; not in CHROM), else
+ * the bar before's: that depends on the scale and the pads too, so lane_degrees runs again when they change. */
 static uint8_t lane_rs[32], lane_dg[32];
 static uint8_t lane_e1[32], lane_e2[32];         /* each bar's own entry, d1 and d2 as stored (lane_e1 0xFF: none):
                                                   * what the UI reads, so it never walks the tape the engine writes */
+static uint8_t lane_e3[32], lane_od[32];         /* and its CHORD (part) and its own DEG (7: none) */
+static uint8_t lane_ch[32], lane_cf[32];
+static uint32_t lane_sig;                        /* what lane_degrees was worked out from (lane_degrees_due) */
 static int lane_bt;                              /* the bar length they were built for */
 
 static int lane_bar(f32 t)                       /* the bar a tick of the tape is in, 0..31 */
@@ -986,17 +997,19 @@ static int lane_find(int bar)                    /* the entry that starts at BAR
             at = i;
     return at;
 }
+static void lane_degrees(void);
 static void lane_build(void)
 {
     /* built aside and then copied: the keys (scale_snap) and the screen read these from the main loop, and must
      * never see a bar half built */
-    uint8_t rs[32], dg[32], e1[32], e2[32];
-    int i, b, ne = nlev, bt = seq_bar_ticks(), r = 15, s = 15, d = 0;
+    uint8_t rs[32], dg[32], e1[32], e2[32], e3[32], ch[32], cf[32];
+    int i, b, ne = nlev, bt = seq_bar_ticks(), r = 15, s = 15, c = 0, from = 0xFF;
     for (b = 0; b < 32; b++) {
         rs[b] = 0xFF;
         dg[b] = 7;
         e1[b] = 0xFF;
         e2[b] = 0;
+        e3[b] = 0;
     }
     for (i = lev_tail_find(0.0f); i < ne; i++) {  /* (by tick: the later entry in a bar wins) */
         const LEv *e = &lev[i];
@@ -1007,17 +1020,26 @@ static void lane_build(void)
         dg[b] = (uint8_t)((e->d2 >> 4) & 7);
         e1[b] = e->d1;
         e2[b] = e->d2;
+        e3[b] = e->part <= 9 ? e->part : 0;
     }
     for (b = 0; b < 32; b++) {                   /* each field from the last bar that set it */
         if ((rs[b] & 15) != 15) r = rs[b] & 15;
         if ((rs[b] >> 4) != 15) s = rs[b] >> 4;
-        if (dg[b] != 7) d = dg[b];
+        if (e3[b]) { c = e3[b]; from = b; }
+        ch[b] = (uint8_t)c;
+        cf[b] = (uint8_t)from;
         lane_rs[b] = (uint8_t)(r | s << 4);
-        lane_dg[b] = (uint8_t)d;
+        lane_od[b] = dg[b];
         lane_e2[b] = e2[b];
+        lane_e3[b] = e3[b];
         lane_e1[b] = e1[b];
     }
+    for (b = 0; b < 32; b++) {
+        lane_ch[b] = ch[b];
+        lane_cf[b] = cf[b];
+    }
     lane_bt = bt;
+    lane_degrees();
 }
 uint8_t eng_key_at(int bar)
 {
@@ -1025,10 +1047,52 @@ uint8_t eng_key_at(int bar)
     return key_byte(r == 15 ? st.keys[0] % 12 : r, s == 15 ? st.keys[1] & 7 : s);
 }
 int eng_deg_at(int bar) { return lane_dg[iclamp(bar, 0, 31)]; }
+static int chord_degree(int pad, int bar)       /* a pad's root's place in BAR's scale, -1 off it (or CHROM) */
+{
+    uint32_t mask = SCALE_MASK[key_scale(eng_key_at(bar))];
+    int i, k = 0;
+    ChUser u;
+    if (mask == 0xFFFu) return -1;
+    eng_pad_get(pad, &u);
+    if (!(mask >> u.off & 1u)) return -1;
+    for (i = 0; i < (int)u.off; i++) k += (int)(mask >> i & 1u);
+    return k <= 6 ? k : -1;
+}
+static uint32_t lane_degrees_sig(void)           /* GLO's SCALE, the set and the pads: what a chord's degree reads */
+{
+    const uint8_t *p = (const uint8_t *)st.pad;
+    uint32_t h = 2166136261u ^ st.keys[1] ^ (uint32_t)st.rsv[1] << 8 ^ (uint32_t)st.pad_mask << 16;
+    int i;
+    for (i = 0; i < (int)sizeof st.pad; i++) h = (h ^ p[i]) * 16777619u;
+    return h;
+}
+static SMALL void lane_degrees(void)
+{
+    uint8_t dg[32];
+    int b, d = 0;
+    for (b = 0; b < 32; b++) {
+        int c = lane_e3[b];
+        if (lane_od[b] != 7) d = lane_od[b];
+        else if (c >= 1 && c <= 8) {
+            int g = chord_degree(c - 1, b);
+            if (g >= 0) d = g;
+        }
+        dg[b] = (uint8_t)d;
+    }
+    for (b = 0; b < 32; b++) lane_dg[b] = dg[b];
+    lane_sig = lane_degrees_sig();
+}
+int eng_chord_at(int bar, int *from)
+{
+    int b = iclamp(bar, 0, 31), c = lane_ch[b];
+    if (from) *from = c ? lane_cf[b] : -1;
+    return c ? c - 1 : -1;
+}
 int eng_lane_get(int bar, int field)             /* (from the copy lane_build keeps, not the tape) */
 {
     int b = iclamp(bar, 0, 31), e1 = lane_e1[b], e2 = lane_e2[b], v;
     if (e1 == 0xFF) return -1;
+    if (field == 3) return lane_e3[b] ? lane_e3[b] - 1 : -1;
     v = field == 0 ? e1 : field == 1 ? (e2 & 15) : (e2 >> 4 & 7);
     return v < (field == 0 ? 12 : field == 1 ? 8 : 7) ? v : -1;
 }
@@ -1036,9 +1100,9 @@ int eng_lane_get(int bar, int field)             /* (from the copy lane_build ke
  * last one cleared takes it away. */
 static void lane_set(int bar, int field, int v)
 {
-    static const uint8_t TOP[3] = {12, 8, 7};    /* (each field's first value that is none) */
-    int i = lane_find(bar), r, s, d;
-    if (field > 2) return;
+    static const uint8_t TOP[4] = {12, 8, 7, 9};    /* (each field's first value that is none) */
+    int i = lane_find(bar), r, s, d, c;
+    if (field > 3) return;
     if (v > TOP[field]) v = TOP[field];
     if (i < 0) {
         uint16_t tick = (uint16_t)(bar * seq_bar_ticks() + (int)LEV_TAIL);
@@ -1061,22 +1125,25 @@ static void lane_set(int bar, int field, int v)
     r = lev[i].d1;
     s = lev[i].d2 & 15;
     d = lev[i].d2 >> 4 & 7;
+    c = lev[i].part <= 9 ? lev[i].part : 0;
     if (field == 0) r = v < 12 ? v : 127;
     else if (field == 1) s = v < 8 ? v : 15;
-    else d = v;
-    if (r == 127 && s == 15 && d == 7) {         /* (all none: no entry) */
+    else if (field == 2) d = v;
+    else c = v < 9 ? v + 1 : 0;
+    if (r == 127 && s == 15 && d == 7 && !c) {   /* (all none: no entry) */
         for (; i + 1 < nlev; i++) lev[i] = lev[i + 1];
         nlev--;
     } else {
         lev[i].d1 = (uint8_t)r;
         lev[i].d2 = (uint8_t)(s | d << 4);
+        lev[i].part = (uint8_t)c;
     }
     if (nlev && loop_state == LOOP_EMPTY) loop_state = LOOP_IDLE;
     else if (!nlev && (loop_state == LOOP_IDLE || loop_state == LOOP_PLAY)) loop_state = LOOP_EMPTY;
     lane_build();
     loop_gen++;
 }
-void eng_post_lane(int bar, int field, int value)
+SMALL void eng_post_lane(int bar, int field, int value)
 {
     post(((uint32_t)EV_LANE << 8) | ((uint32_t)bar & 31u) | ((uint32_t)field & 3u) << 16 | ((uint32_t)value & 31u) << 18);
 }
@@ -1099,9 +1166,11 @@ int eng_follows(int trk, int part)               /* a track's KEY on, and the no
     return (st.trk[trk & 3].rsv & 1u) && inst != INST_KIT && inst != INST_SKINS && now != INST_KIT && now != INST_SKINS;
 }
 
+static void loop_release(void);
 static void tape_release_seq(void)
 {
     int n;
+    loop_release();                              /* (the chord loop's too: it starts again where the tape is) */
     punch_tape = 0;                              /* (stopped, round the loop, cleared: the tape's punch ends) */
     for (n = 0; n < NVOICE; n++)
         if (voices[n].stage && voices[n].gate && voices[n].seq) {
@@ -1118,7 +1187,7 @@ static void tape_release_trk(int t)              /* one track's tape notes let g
     if (punch_tape && punch_tape_trk == (t & 3))
         punch_tape = 0;
     for (n = 0; n < NVOICE; n++)
-        if (voices[n].stage && voices[n].gate && voices[n].seq && (voices[n].trk & 3) == (t & 3)) {
+        if (voices[n].stage && voices[n].gate && voices[n].seq == 1 && (voices[n].trk & 3) == (t & 3)) {
             voices[n].gate = 0;
             voices[n].stage = 4;
         }
@@ -1809,7 +1878,9 @@ static void eff_note(int note, int on, int vel, int from_midi)
  * the arpeggiator and MIDI out all see the chord's notes. Each key keeps the notes it started in a slot, so
  * letting it go ends exactly those, whatever the settings are by then. A note two held chords share sounds
  * once and ends with the last of them (ch_cnt). STRUM sends the notes upward a gap apart, counted in blocks
- * (blkno), and a key let go mid-strum drops what had not sounded yet. */
+ * (blkno), and a key let go mid-strum drops what had not sounded yet. A pad (MODE PADS) keeps its chord in a slot
+ * of its own, found by its number; the keys beside the pads each play their note through a slot too, so a note a
+ * pad and a key share is counted. */
 static const int8_t CH_SHAPE[CHORD_NSHAPE][4] = {          /* semitones; -1 none */
     {0, 4, 7, -1}, {0, 3, 7, -1}, {0, 5, 7, -1}, {0, 4, 7, 10},   /* MAJ MIN SUS4 7 */
     {0, 3, 7, 10}, {0, 4, 7, 11}, {0, 7, 12, -1}, {0, 12, -1, -1}, /* MIN7 MAJ7 POWER OCT */
@@ -1821,11 +1892,37 @@ static const int8_t CH_DEGREE[CHORD_NSCALE][4] = {         /* steps of the scale
 #define CH_SLOTS 24
 typedef struct ChSlot {
     uint8_t used, root, midi, vel, n, sent;                    /* sent: bit i, note i has gone on */
+    uint8_t pad;                                               /* 0: a key's slot, 1..8: that pad's */
     uint8_t note[CHORD_MAX];
     uint32_t due[CHORD_MAX];                                   /* blkno at which note i goes on */
 } ChSlot;
 static ChSlot chs[CH_SLOTS];
 static uint8_t ch_cnt[128];
+static int ch_ctr = -1;                          /* the last chord's centre (ch_centre), SMOOTH's aim; -1 none */
+static uint8_t ch_last[CHORD_MAX];               /* and its notes, for the screen */
+static volatile int ch_last_n;
+static volatile int ch_last_pad = -1;            /* a pad's: its root's pitch class + 16 * type; -1 not a pad's */
+static void ch_keep(const uint8_t *note, int n)
+{
+    int i;
+    ch_last_pad = -1;
+    for (i = 0; i < n && i < CHORD_MAX; i++) ch_last[i] = note[i];
+    ch_last_n = i;
+}
+int eng_chord_pad(int *pc, int *type)
+{
+    int v = ch_last_pad;
+    if (v < 0) return 0;
+    *pc = v & 15;
+    *type = v >> 4;
+    return 1;
+}
+int eng_chord_last(uint8_t out[CHORD_MAX])
+{
+    int i, n = ch_last_n;
+    for (i = 0; i < n; i++) out[i] = ch_last[i];
+    return n;
+}
 
 static int ch_scale_up(int root, int steps)                  /* the note `steps` scale notes above root */
 {
@@ -1840,10 +1937,32 @@ static int ch_scale_up(int root, int steps)                  /* the note `steps`
     return n;
 }
 
+/* A chord's n notes (nt, in any order; room for one more) in the VOICING set, low to high and each once, into out.
+ * bass: the note +BASS adds. */
+static int chord_voice(int *nt, int n, int bass, uint8_t *out)
+{
+    int i, j, m = 0;
+    for (i = 1; i < n; i++)                                  /* low to high */
+        for (j = i; j > 0 && nt[j - 1] > nt[j]; j--) { int t = nt[j]; nt[j] = nt[j - 1]; nt[j - 1] = t; }
+    if (st.chord[2] == 1 && n >= 3) nt[1] += 12;             /* OPEN */
+    else if (st.chord[2] == 2 && n >= 3) nt[n - 2] -= 12;    /* DROP2 */
+    else if (st.chord[2] == 3 && n < CHORD_MAX) nt[n++] = bass;        /* +BASS */
+    else if (st.chord[2] == VOICE_SMOOTH) (void)ch_smooth(nt, n, ch_ctr, st.octave);
+    for (i = 1; i < n; i++)
+        for (j = i; j > 0 && nt[j - 1] > nt[j]; j--) { int t = nt[j]; nt[j] = nt[j - 1]; nt[j - 1] = t; }
+    ch_ctr = ch_centre(nt, n, st.octave);
+    for (i = 0; i < n; i++)                                  /* on the keyboard, each once */
+        if (nt[i] >= 0 && nt[i] <= 127 && (m == 0 || out[m - 1] != nt[i]))
+            out[m++] = (uint8_t)nt[i];
+    if (!m) out[m++] = (uint8_t)iclamp(bass + 12, 0, 127);
+    ch_keep(out, m);
+    return m;
+}
+
 static int chord_build(int root, uint8_t *out)
 {
-    int nt[CHORD_MAX + 1], n = 0, i, j, mode = st.chord[0], m = 0;
-    if (mode == CHORD_OFF || insts[cur_i]->mono) {
+    int nt[CHORD_MAX + 1], n = 0, i, mode = st.chord[0];
+    if (mode == CHORD_OFF || mode == CHORD_PADS || insts[cur_i]->mono) {  /* (PADS: a played key is its note) */
         out[0] = (uint8_t)root;
         return 1;
     }
@@ -1856,24 +1975,65 @@ static int chord_build(int root, uint8_t *out)
         const int8_t *d = CH_SHAPE[st.chord[1] % CHORD_NSHAPE];
         for (i = 0; i < 4 && d[i] >= 0; i++) nt[n++] = root + d[i];
     }
-    for (i = 1; i < n; i++)                                  /* low to high */
-        for (j = i; j > 0 && nt[j - 1] > nt[j]; j--) { int t = nt[j]; nt[j] = nt[j - 1]; nt[j - 1] = t; }
-    if (st.chord[2] == 1 && n >= 3) nt[1] += 12;             /* OPEN */
-    else if (st.chord[2] == 2 && n >= 3) nt[n - 2] -= 12;    /* DROP2 */
-    else if (st.chord[2] == 3 && n < CHORD_MAX) nt[n++] = root - 12;   /* +BASS */
-    for (i = 1; i < n; i++)
-        for (j = i; j > 0 && nt[j - 1] > nt[j]; j--) { int t = nt[j]; nt[j] = nt[j - 1]; nt[j - 1] = t; }
-    for (i = 0; i < n; i++)                                  /* on the keyboard, each once */
-        if (nt[i] >= 0 && nt[i] <= 127 && (m == 0 || out[m - 1] != nt[i]))
-            out[m++] = (uint8_t)nt[i];
-    if (!m) out[m++] = (uint8_t)iclamp(root, 0, 127);
+    return chord_voice(nt, n, root - 12, out);
+}
+
+void eng_pad_get(int pad, ChUser *out)             /* (the cards draw it: not SMALL) */
+{
+    pad &= 7;
+    if (!(st.pad_mask & (1u << pad))) {
+        ch_pad_default(st.rsv[1], pad, out);
+        return;
+    }
+    *out = st.pad[pad];                                      /* (the panel may be writing it: held in range) */
+    if (out->off > 11) out->off = 0;
+    if (out->type > CH_MEM) out->type = CH_MEM;
+    if (out->n < 1) out->n = 1;
+    if (out->n > CHORD_MAX) out->n = CHORD_MAX;
+    if (out->inv >= out->n) out->inv = (uint8_t)(out->n - 1);
+}
+
+static int pad_build(int pad, uint8_t *out)       /* a pad's chord, the one in force, in the key in force */
+{
+    int nt[CHORD_MAX + 1], n, m = 1, root = key_root(eng_key_live()), base;
+    ChUser u;
+    eng_pad_get(pad, &u);
+    n = ch_user_notes(&u, root, st.octave, nt);
+    base = ch_base(u.off, root, st.octave);                  /* (its root, whatever the inversion) */
+    if (insts[cur_i]->mono) {
+        out[0] = (uint8_t)iclamp(base, 0, 127);
+        ch_keep(out, 1);
+    } else
+        m = chord_voice(nt, n, base - 12, out);
+    ch_last_pad = ch_base(u.off, root, 0) % 12 + 16 * u.type;
     return m;
 }
 
-static void ch_on(const ChSlot *c, int i)
+/* HUMAN (spare[4], 0..100): a note up to HUMAN x 0.25 ms late and up to HUMAN x 0.3 softer, picked anew a note; at 0
+ * nothing is drawn, so nothing moves */
+static uint32_t feel_rng = 0x5EED1234u;
+static SMALL int feel_rand(int n)                /* 0..n-1 (n > 0) */
+{
+    feel_rng ^= feel_rng << 13;
+    feel_rng ^= feel_rng >> 17;
+    feel_rng ^= feel_rng << 5;
+    return (int)(feel_rng % (uint32_t)n);
+}
+static SMALL uint32_t human_late(void)           /* in blocks */
+{
+    int h = st.spare[4];
+    return h ? (uint32_t)((f32)feel_rand(h + 1) * 0.00025f / ((f32)CTRL * ISR) + 0.5f) : 0u;
+}
+static SMALL int human_vel(int vel)
+{
+    int h = st.spare[4];
+    return h ? iclamp(vel - feel_rand(h * 3 / 10 + 1), 1, 127) : vel;
+}
+
+static void ch_on(const ChSlot *c, int i)        /* (a pad's notes past its lowest: HUMAN's velocity) */
 {
     int n = c->note[i];
-    if (ch_cnt[n]++ == 0) eff_note(n, 1, c->vel, c->midi);
+    if (ch_cnt[n]++ == 0) eff_note(n, 1, c->pad && i ? human_vel(c->vel) : c->vel, c->midi);
     if (!ch_cnt[n]) ch_cnt[n] = 255;
 }
 
@@ -1888,35 +2048,65 @@ static void ch_release(ChSlot *c)
     c->used = 0;
 }
 
+static ChSlot *ch_free(void)
+{
+    int i;
+    for (i = 0; i < CH_SLOTS; i++)
+        if (!chs[i].used) return &chs[i];
+    return 0;
+}
+
+static void ch_start(ChSlot *c)                              /* its notes: the lowest now, the rest as STRUM says */
+{                                                            /* (and a pad's as HUMAN says too) */
+    uint32_t gap = (uint32_t)((f32)st.chord[3] * 0.0006f / ((f32)CTRL * ISR) + 0.5f);   /* 0..60 ms, in blocks */
+    int i;
+    c->sent = 0;
+    for (i = 0; i < c->n; i++) {
+        c->due[i] = blkno + gap * (uint32_t)i + (c->pad && i ? human_late() : 0u);
+        if (c->due[i] == blkno) {
+            c->sent |= (uint8_t)(1u << i);
+            ch_on(c, i);
+        }
+    }
+}
+
 static void chord_key(int note, int on, int vel, int from_midi)
 {
-    ChSlot *c = 0;
-    uint32_t gap;
+    ChSlot *c;
     int i;
     for (i = 0; i < CH_SLOTS; i++)                           /* a key already holding a chord lets it go */
-        if (chs[i].used && chs[i].root == note && chs[i].midi == (uint8_t)from_midi) {
+        if (chs[i].used && !chs[i].pad && chs[i].root == note && chs[i].midi == (uint8_t)from_midi) {
             ch_release(&chs[i]);
             if (!on) return;
         }
     if (!on) { eff_note(note, 0, 0, from_midi); return; }
     if (from_midi || st.chord[0] == CHORD_OFF) { eff_note(note, 1, vel, from_midi); return; }
-    for (i = 0; i < CH_SLOTS && !c; i++)
-        if (!chs[i].used) c = &chs[i];
-    if (!c) { eff_note(note, 1, vel, from_midi); return; }  /* (24 chords held: the key plays alone) */
+    c = ch_free();
+    if (!c) { eff_note(note, 1, vel, from_midi); return; }   /* (24 chords held: the key plays alone) */
     c->used = 1;
+    c->pad = 0;
     c->root = (uint8_t)note;
     c->midi = (uint8_t)from_midi;
     c->vel = (uint8_t)vel;
     c->n = (uint8_t)chord_build(note, c->note);
-    c->sent = 0;
-    gap = (uint32_t)((f32)st.chord[3] * 0.0006f / ((f32)CTRL * ISR) + 0.5f);   /* 0..60 ms, in blocks */
-    for (i = 0; i < c->n; i++) {
-        c->due[i] = blkno + gap * (uint32_t)i;
-        if (i == 0 || !gap) {
-            c->sent |= (uint8_t)(1u << i);
-            ch_on(c, i);
-        }
-    }
+    ch_start(c);
+}
+
+static void pad_key(int pad, int on, int vel)                /* a chord pad 0..7 down or up */
+{
+    ChSlot *c;
+    int i;
+    for (i = 0; i < CH_SLOTS; i++)
+        if (chs[i].used && chs[i].pad == pad + 1)
+            ch_release(&chs[i]);
+    if (!on || !(c = ch_free())) return;
+    c->used = 1;
+    c->pad = (uint8_t)(pad + 1);
+    c->root = 0;
+    c->midi = 0;
+    c->vel = (uint8_t)vel;
+    c->n = (uint8_t)pad_build(pad, c->note);
+    ch_start(c);
 }
 
 static void chord_tick(void)                                 /* the strum's notes as they come due */
@@ -1938,8 +2128,156 @@ static void chord_clear(void)                                /* (the voices are 
     int i;
     for (i = 0; i < CH_SLOTS; i++) chs[i].used = 0;
     for (i = 0; i < 128; i++) ch_cnt[i] = 0;
+    ch_ctr = -1;
+    ch_last_n = 0;
+    ch_last_pad = -1;
 }
 
+/* ---- the chord loop: the lane's CHORD played on the CHORDS and BASS tracks while the tape plays ----------------
+ * Once a block (loop_tick) the chord in force at the playhead's bar, the bar that set it, the lane's ROOT there (not
+ * GLO's: a knob turned waits for the next chord) and the two tracks are held against what sounds (loop_sig); on a
+ * change what sounds ends and the new chord starts, at velocity 100: the pad's
+ * notes in the bar's key, voiced as VOICING says (a mono engine: its root), and the root an octave below on BASS. Its
+ * voices are seq 2, so no tape or live off ends them, and nothing of it is recorded. Its notes are kept (loop_nt,
+ * loop_tk), each with the block it goes out in and its velocity (loop_due, loop_vl), and its offs are those that went
+ * out (loop_sent), whatever the pads, the set or the key are by then: a note whose off comes first never sounds. A muted track starts nothing; a
+ * drum engine sends MIDI and starts no voice. */
+#define LOOP_NN (CHORD_MAX + 1)
+static uint8_t loop_nt[LOOP_NN], loop_tk[LOOP_NN], loop_vl[LOOP_NN], loop_sent;   /* loop_sent: bit i went out */
+static uint32_t loop_due[LOOP_NN];
+static int loop_nn, loop_ctr = -1;               /* loop_ctr: its last chord's centre (SMOOTH), apart from the keys' */
+static int32_t loop_sig = -1;                    /* -1: nothing sounds */
+static volatile int loop_show = -1;              /* the chord sounding: its root's pitch class + 16 * type; -1 none */
+
+int eng_loop_track(int which)              /* spare[1]: 0..3 T1..T4, 4 OFF; spare[2]: 0..2 T2..T4, 3 OFF, 4 T1 */
+{
+    return (st.spare[which ? 2 : 1] + (which ? 2 : 1)) % 5 - 1;
+}
+int eng_loop_sounding(int *pc, int *type)        /* (the screen reads it: not SMALL) */
+{
+    int v = loop_show;
+    if (v < 0) return 0;
+    *pc = v & 15;
+    *type = v >> 4;
+    return 1;
+}
+static int loop_part(int t)                      /* the engine a track plays now */
+{
+    return t == cur_trk ? live_part() : PART(st.trk[t].inst < NINST ? st.trk[t].inst : 0, st.trk[t].algo & 7);
+}
+static void loop_offs(void)
+{
+    int i;
+    for (i = 0; i < loop_nn; i++)
+        if (loop_sent >> i & 1u) {
+            voice_off_ex(loop_nt[i], loop_tk[i], 2);
+            mout_trk(loop_tk[i], 0, loop_nt[i], 0);
+        }
+    loop_nn = 0;
+    loop_sent = 0;
+    loop_show = -1;
+}
+static SMALL void loop_release(void)             /* stopped, round the loop, moved: it starts again when it plays */
+{
+    loop_offs();
+    loop_sig = -1;
+    loop_ctr = -1;
+}
+static SMALL void loop_send(int i)
+{
+    int t = loop_tk[i], part = loop_part(t), inst = PART_INST(part);
+    if (inst != INST_KIT && inst != INST_SKINS)
+        voice_on_ex(loop_nt[i], part, t, 2, loop_vl[i]);
+    mout_trk(t, 1, loop_nt[i], loop_vl[i]);
+    loop_sent |= (uint8_t)(1u << i);
+}
+static SMALL int loop_add(int t, int note, uint32_t due, int vel)   /* on the schedule, out now if due now: 1 */
+{
+    int i;
+    if (track_muted(t) || note < 0 || note > 127 || loop_nn >= LOOP_NN) return 0;
+    for (i = 0; i < loop_nn; i++)
+        if (loop_tk[i] == t && loop_nt[i] == note) return 0; /* (both on one track: a pitch once) */
+    loop_tk[loop_nn] = (uint8_t)t;
+    loop_nt[loop_nn] = (uint8_t)note;
+    loop_vl[loop_nn] = (uint8_t)vel;
+    loop_due[loop_nn] = due;
+    if (due == blkno) loop_send(loop_nn);
+    loop_nn++;
+    return 1;
+}
+static SMALL int loop_name(int pad, int bar)     /* what loop_show says of PAD on BAR */
+{
+    ChUser u;
+    eng_pad_get(pad, &u);
+    return ch_base(u.off, key_root(eng_key_at(bar)), 0) % 12 + 16 * u.type;
+}
+/* SIX, the sixteenth in blocks, rolls the chord up after the bass (UP); 0 strikes it all at once */
+static SMALL void loop_strike(int pad, int bar, int ct, int bt, uint32_t six)
+{
+    int nt[CHORD_MAX + 1], i, k, n, root = key_root(eng_key_at(bar)), base, ctr = ch_ctr, last_n = ch_last_n,
+        last_pad = ch_last_pad;
+    uint8_t out[CHORD_MAX], last[CHORD_MAX];
+    ChUser u;
+    eng_pad_get(pad, &u);
+    base = ch_base(u.off, root, st.octave);
+    if (six && bt >= 0) loop_add(bt, base - 12, blkno + human_late(), human_vel(100));   /* (UP: the bass first, */
+    if (ct >= 0) {                                                                       /* even on its track) */
+        if (insts[PART_INST(loop_part(ct))]->mono)
+            loop_add(ct, base, blkno + six + human_late(), human_vel(100));
+        else {                                   /* (chord_voice keeps what the keys played, for the screen: kept) */
+            for (i = 0; i < CHORD_MAX; i++) last[i] = ch_last[i];
+            ch_ctr = loop_ctr;
+            n = chord_voice(nt, ch_user_notes(&u, root, st.octave, nt), base - 12, out);
+            loop_ctr = ch_ctr;
+            ch_ctr = ctr;
+            for (i = 0; i < CHORD_MAX; i++) ch_last[i] = last[i];
+            ch_last_n = last_n;
+            ch_last_pad = last_pad;
+            for (i = k = 0; i < n; i++)          /* (UP: spaced by the notes taken, not those refused) */
+                k += loop_add(ct, out[i], blkno + six * (uint32_t)(six ? k + 1 : 0) + human_late(), human_vel(100));
+        }
+    }
+    if (!six && bt >= 0) loop_add(bt, base - 12, blkno + human_late(), human_vel(100));
+    loop_show = loop_name(pad, bar);
+}
+/* STYLE (spare[3]): BLOCK holds the chord the bar; PULSE and OFFBEAT add the eighth heard (REV counts from the bar's
+ * end) to what is compared, so each eighth ends it and strikes it again, OFFBEAT only on the eighths that start no beat
+ * (eng_beat), the chord named through the silent ones; UP rolls it up a sixteenth at TEMPO a note (DTICKS: this
+ * block's clock ticks). A note due on a track muted since is dropped (loop_vl 0), never sent. */
+static void loop_tick(f32 dticks)
+{
+    int s = loop_state, style = st.spare[3] & 3, bar, from, c, ct, bt, e = -1, i;
+    uint32_t six = 0;
+    int32_t sig;
+    if (st.seq[0] != SEQ_TAPE || (s != LOOP_PLAY && s != LOOP_DUB && s != LOOP_REC)) {
+        if (loop_sig >= 0) loop_release();
+        return;
+    }
+    bar = lane_bar(loop_pos);
+    c = eng_chord_at(bar, &from);
+    ct = eng_loop_track(0);
+    bt = eng_loop_track(1);
+    if (style == 1 || style == 3) {
+        int bt_ = seq_bar_ticks(), p = (int)loop_pos % bt_;
+        e = (st.tape[0] == TAPE_SPD_REV ? bt_ - 1 - p : p) / 48;
+    } else if (style == 2 && dticks > 0.0f && !(six = (uint32_t)(24.0f / dticks + 0.5f))) six = 1;
+    sig = (c + 1) | (from + 1) << 4 | (ct + 1) << 10 | (bt + 1) << 13 | (lane_rs[bar] & 15) << 16 | (e + 1) << 20;
+    if (sig != loop_sig) {
+        loop_offs();
+        loop_sig = sig;
+        if (c >= 0 && c < 8) {                   /* (8: REST) */
+            if (style == 3 && eng_beat(e)) loop_show = loop_name(c, bar);
+            else loop_strike(c, bar, ct, bt, six);
+        }
+    }
+    for (i = 0; i < loop_nn; i++)
+        if (!(loop_sent >> i & 1u) && loop_vl[i] && (int32_t)(blkno - loop_due[i]) >= 0) {
+            if (track_muted(loop_tk[i])) loop_vl[i] = 0;
+            else loop_send(i);
+        }
+}
+
+static uint8_t latched_pads;                     /* HOLD's pads: bit p, pad p */
 static void unlatch(void)
 {
     int n;
@@ -1947,6 +2285,10 @@ static void unlatch(void)
         if (latched[n >> 5] & (1u << (n & 31)))
             chord_key(n, 0, 0, (int)(latched_midi[n >> 5] >> (n & 31) & 1u));
     for (n = 0; n < 4; n++) latched[n] = latched_midi[n] = 0;
+    for (n = 0; n < 8; n++)
+        if (latched_pads & (1u << n))
+            pad_key(n, 0, 0);
+    latched_pads = 0;
 }
 
 static void snap_save(int idx)
@@ -2004,10 +2346,31 @@ static void handle(uint32_t e)
         phys_down++;
         chord_key(a, 1, vel, from_midi);
         break;
-    case EV_NOTE_OFF:
-        if (from_midi) midi_down[a >> 5] &= ~(1u << (a & 31));
+    case EV_NOTE_OFF: {
+        uint32_t bit = 1u << (a & 31);
+        int held = !from_midi || (midi_down[a >> 5] & bit);
+        if (from_midi) midi_down[a >> 5] &= ~bit;
         if (phys_down > 0) phys_down--;
         if (!st.keys[3]) chord_key(a, 0, 0, from_midi);
+        else if (held && !(latched[a >> 5] & bit)) {  /* (HOLD came on while it was down: HOLD keeps it) */
+            latched[a >> 5] |= bit;
+            if (from_midi) latched_midi[a >> 5] |= bit;
+        }
+        break;
+    }
+    case EV_PAD_ON:                              /* (HOLD and the keys held count pads as notes) */
+        a &= 7;
+        if (st.keys[3]) {
+            if (phys_down == 0) unlatch();
+            latched_pads |= (uint8_t)(1u << a);
+        }
+        phys_down++;
+        pad_key(a, 1, vel);
+        break;
+    case EV_PAD_OFF:
+        if (phys_down > 0) phys_down--;
+        if (st.keys[3]) latched_pads |= (uint8_t)(1u << (a & 7));    /* (as a key) */
+        else pad_key(a & 7, 0, 0);
         break;
     case EV_PUNCH:                               /* (bit 23: the tape's) */
         if (a > 8) a = 0;
@@ -2031,7 +2394,7 @@ static void handle(uint32_t e)
             if (midi_down[n >> 5] & bit) {
                 midi_down[n >> 5] &= ~bit;
                 if (phys_down > 0) phys_down--;
-                if (!st.keys[3]) chord_key(n, 0, 0, 1);
+                if (!(latched[n >> 5] & bit)) chord_key(n, 0, 0, 1);    /* (latched ones end below) */
             }
             if ((latched[n >> 5] & bit) && (latched_midi[n >> 5] & bit)) {
                 latched[n >> 5] &= ~bit;
@@ -2448,6 +2811,24 @@ static f32 punch_phase16(void)
     return fractf((st.seq[0] == SEQ_STEP ? (f32)(step_at * seq_grid_ticks()) + step_acc : loop_pos) * (1.0f / 24.0f));
 }
 
+/* ---- stems (USB audio's channels 3..10) ---------------------------------------------------
+ * T1 to T4 on four stereo pairs beside the mix, each track as it goes into the mix (after its volume and pan), before
+ * what runs over the whole mix: the 18 Hz filter, the effect, the master bus, the punches, the metronome. The limiter's
+ * gain goes on them as on the mix (lim_block), so they add up to the mix without its effects. Two blocks: the one
+ * heard (the limiter looks a block ahead) and the next. Only while a computer records (the port's get gives a frame,
+ * h1_stems); otherwise none of it runs. */
+static f32 stem_b[2][NTRACK][2][CTRL];
+static uint8_t stem_ok[2], stem_w;              /* stem_ok: that block has stems (the next is stem_w) */
+static int stem_on;                             /* a computer records: this render's blocks make stems */
+static int16_t *(*stem_get)(uint32_t off, uint32_t *run);
+static uint32_t stem_stride;
+
+void eng_stems(int16_t *(*get)(uint32_t off, uint32_t *run), uint32_t stride)
+{
+    stem_get = get;
+    stem_stride = stride;
+}
+
 static void block(f32 *L, f32 *R)
 {
     static f32 sl[CTRL], sr[CTRL], tl[CTRL], tr[CTRL];
@@ -2468,6 +2849,8 @@ static void block(f32 *L, f32 *R)
 
     if (lane_bt != seq_bar_ticks())             /* (METER moved: the entries fall in other bars) */
         lane_build();
+    else if (lane_degrees_sig() != lane_sig)     /* (GLO's SCALE, the set or a pad: the chords' degrees) */
+        lane_degrees();
     while (ev_r != ev_w) {
         uint32_t e = evq[ev_r];
         ev_r = (ev_r + 1u) & 63u;
@@ -2477,6 +2860,7 @@ static void block(f32 *L, f32 *R)
 
     if (st.seq[0] == SEQ_STEP) step_tick(dticks);
     else tape_tick(dticks);
+    loop_tick(dticks);
     free_tick(dticks);
     arp_tick(&st.ip[cur_i], dticks, dt);
     clock_tick(dticks);
@@ -2486,6 +2870,12 @@ static void block(f32 *L, f32 *R)
 
     for (n = 0; n < CTRL; n++)
         L[n] = R[n] = sl[n] = sr[n] = 0.0f;
+    stem_ok[stem_w] = (uint8_t)stem_on;
+    if (stem_on) {                              /* (a track with nothing sounding leaves its stem at 0) */
+        f32 *z = &stem_b[stem_w][0][0][0];
+        for (n = 0; n < NTRACK * 2 * CTRL; n++)
+            z[n] = 0.0f;
+    }
 
     /* Render track by track (T1..T4) with per-track volume, pan, mute/solo, VU & FX send! */
     for (t = 0; t < NTRACK; t++) {
@@ -2590,6 +2980,13 @@ static void block(f32 *L, f32 *R)
             sl[n] += xl * r->send_s;
             sr[n] += xr * r->send_s;
         }
+        if (stem_on) {                           /* and the same into its stem (USB audio) */
+            f32 *ul = stem_b[stem_w][t][0], *ur = stem_b[stem_w][t][1];
+            for (n = 0; n < CTRL; n++) {
+                ul[n] = tl[n] * p_l;
+                ur[n] = tr[n] * p_r;
+            }
+        }
         if (t == cur_trk)                        /* (written where the master scope's next block goes: one scope_pos) */
             for (n = 0; n < CTRL; n++) own_scope[(scope_w + n) & (SCOPE_N - 1)] = (tl[n] * p_l + tr[n] * p_r) * 0.5f;
         r->peak_out += (tpeak - r->peak_out) * (tpeak > r->peak_out ? 0.5f : 0.04f);
@@ -2690,6 +3087,7 @@ static void lim_block(f32 *L, f32 *R)
     f32 need_now = lim_need, g0 = lim_g, g1, dg;
     int i;
     for (i = 0; i < CTRL; i++) { L[i] = NL_buf[i]; R[i] = NR_buf[i]; }
+    stem_w ^= 1u;                                /* (the stems: the block heard is now the other one) */
     block(NL_buf, NR_buf);
     lim_need = lim_peak(NL_buf, NR_buf);
     g1 = g0 + (1.0f - g0) * LIM_REL;
@@ -2697,6 +3095,16 @@ static void lim_block(f32 *L, f32 *R)
     if (g1 > lim_need) g1 = lim_need;
     if (g1 > 0.99999f && g0 > 0.99999f) { lim_g = 1.0f; return; }
     dg = (g1 - g0) * (1.0f / (f32)CTRL);
+    if (stem_ok[stem_w ^ 1u]) {                  /* the stems heard with this block: the same gain, step for step */
+        int k;
+        for (k = 0; k < 2 * NTRACK; k++) {
+            f32 *x = stem_b[stem_w ^ 1u][k >> 1][k & 1], g = g0;
+            for (i = 0; i < CTRL; i++) {
+                g += dg;
+                x[i] *= g;
+            }
+        }
+    }
     for (i = 0; i < CTRL; i++) {
         g0 += dg;
         L[i] *= g0;
@@ -2724,19 +3132,45 @@ H1_HOT static void eng_out(int32_t *lr, const f32 *L, const f32 *R, uint32_t tak
     }
 }
 
+/* the stems of frames pos.. of the block heard, take of them, into the port's channels from frame at of this render,
+ * at the mix's scale (eng_out's 7549747 of 1 << 23: 0.9 of full scale) */
+static void stems_out(uint32_t at, uint32_t pos, uint32_t take)
+{
+    const f32 (*b)[2][CTRL] = stem_b[stem_w ^ 1u];
+    uint32_t run = 0, i;
+    int16_t *u = 0;
+    if (!stem_ok[stem_w ^ 1u])
+        return;                                  /* (made before the computer recorded: the channels stay at 0) */
+    for (i = 0; i < take; i++, run--, u += stem_stride) {
+        int k;
+        if (!run && !(u = stem_get(at + i, &run)))
+            return;
+        for (k = 0; k < 2 * NTRACK; k++) {
+            f32 x = b[k >> 1][k & 1][pos + i] * 29491.2f;
+            int32_t v = (int32_t)(x < 0.0f ? x - 0.5f : x + 0.5f);
+            u[k] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+        }
+    }
+}
+
 void eng_render(int32_t *lr, uint32_t n)
 {
     static f32 L[CTRL], R[CTRL];
+    uint32_t at = 0, run;
     int k;
     if (stg_clock) {
         stg_t0 = stg_clock();
         for (k = 0; k < H1_NSTG; k++) stg_acc[k] = 0;
     }
+    stem_on = stem_get && stem_get(0, &run) != 0;   /* a computer records */
     while (n) {
         uint32_t take;
         if (!eng_have) { lim_block(L, R); eng_have = CTRL; eng_pos = 0; }
         take = eng_have < n ? eng_have : n;
         H1_FAR(eng_out)(lr, L + eng_pos, R + eng_pos, take);
+        if (stem_on)
+            stems_out(at, eng_pos, take);
+        at += take;
         lr += 2u * take;
         eng_pos += take;
         eng_have -= take;
@@ -2761,11 +3195,14 @@ SMALL void eng_init(uint32_t sample_rate)
     fx_init(SR);
     eng_rng = 0x2F6E2B1u;
     lfo_rng = 0x1F0C1F0Cu;
+    feel_rng = 0x5EED1234u;
     blkno = 16;
     run_time = blk_time = 0.0f;
     stamp_ctr = 0;
     eng_have = eng_pos = 0;
     for (i = 0; i < CTRL; i++) NL_buf[i] = NR_buf[i] = 0.0f;
+    stem_ok[0] = stem_ok[1] = 0;                 /* (no stems made yet: the port's get stays as set) */
+    stem_on = 0;
     {
         uint8_t *p = (uint8_t *)trun;
         uint32_t k;
@@ -2801,6 +3238,7 @@ SMALL void eng_init(uint32_t sample_rate)
     loop_pos = 0.0f;
     loop_len = (f32)(tape_bars() * seq_bar_ticks());
     for (i = 0; i < 4; i++) latched[i] = latched_midi[i] = midi_down[i] = 0;
+    latched_pads = 0;
     chord_clear();
     phys_down = nheld = arp_ncur = 0;
     arp_acc = 1e9f;
@@ -2949,12 +3387,14 @@ uint32_t eng_sounding_lo(void)
 int eng_seq_leds(uint32_t *out, int page_open, int blink)
 {
     /* 16 white keys in FM-1's 27-key layout (F3..G5): the step pattern, or the tape's notes, with the place
-     * running across. A pattern or tape longer than 16 sixteenths shares a key between ceil(n / 16) of them. */
+     * running across. A pattern or tape longer than 16 sixteenths shares a key between ceil(n / 16) of them.
+     * Only on the SEQ page, or while steps are written (on HOME): elsewhere the keys show the notes sounding, as a
+     * pattern's or a tape's place running over the keys was hard to play against (jakehandy/h1#49). */
     static const uint8_t WKEY[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};
     uint32_t m = 0;
     int i, n, per, at = -1, wr = -1;
     if (st.seq[0] == SEQ_STEP) {
-        if (!step_playing && !step_write && !page_open)
+        if (!step_write && !page_open)
             return 0;
         n = step_count();
         per = (n + 15) / 16;
@@ -2967,7 +3407,7 @@ int eng_seq_leds(uint32_t *out, int page_open, int blink)
             wr = imin(step_cursor, n - 1) / per;
     } else {
         int s = loop_state, ne = nlev;
-        if (s != LOOP_REC && s != LOOP_PLAY && s != LOOP_DUB && !(page_open && s == LOOP_IDLE))
+        if (!page_open || (s != LOOP_REC && s != LOOP_PLAY && s != LOOP_DUB && s != LOOP_IDLE))
             return 0;
         n = imax(1, (int)loop_len / 24);
         per = (n + 15) / 16;
@@ -2993,7 +3433,7 @@ int eng_seq_leds(uint32_t *out, int page_open, int blink)
     return 1;
 }
 
-int eng_seq_has(int trk)
+SMALL int eng_seq_has(int trk)
 {
     int i, j, ne = nlev;
     if (st.seq[0] == SEQ_STEP) {
@@ -3019,7 +3459,7 @@ uint32_t eng_voices(void)
 #define LOOP_MAGIC 0x54323241u   /* "A22T" */
 #define LOOP_HEAD 12u
 static void put16(uint8_t *d, uint32_t v) { d[0] = (uint8_t)v; d[1] = (uint8_t)(v >> 8); }
-static uint32_t get16(const uint8_t *b)   { return (uint32_t)b[0] | (uint32_t)b[1] << 8; }
+static SMALL uint32_t get16(const uint8_t *b)   { return (uint32_t)b[0] | (uint32_t)b[1] << 8; }
 
 const uint8_t *eng_loop_blob(uint32_t *size)
 {
@@ -3036,7 +3476,7 @@ const uint8_t *eng_loop_blob(uint32_t *size)
     return h;
 }
 
-int eng_loop_load(const uint8_t *b, uint32_t n)
+SMALL int eng_loop_load(const uint8_t *b, uint32_t n)
 {
     uint32_t ne, len, i, k = 0;
     if (!b || n < LOOP_HEAD || get16(b) != (LOOP_MAGIC & 0xFFFFu) || get16(b + 2) != (LOOP_MAGIC >> 16) || b[4] != 1)
@@ -3055,8 +3495,8 @@ int eng_loop_load(const uint8_t *b, uint32_t n)
         if (lev_tail_kind((int)(e[3] & 7u)) ? (tick < LEV_TAIL || tick >= 2u * LEV_TAIL) : tick >= LEV_TAIL)
             continue;                            /* (a tail kind lives in the tail, any other kind below it) */
         if ((e[3] & 7u) == LEV_KEY) {            /* (a lane entry: a field out of range is none, and all none is no entry) */
-            uint32_t r = e[2] & 127u, sc = e[6] & 15u, dg = (e[6] >> 4) & 7u;
-            if (r > 11u && sc > 7u && dg > 6u)
+            uint32_t r = e[2] & 127u, sc = e[6] & 15u, dg = (e[6] >> 4) & 7u, c = e[5] >= 1u && e[5] <= 9u;
+            if (r > 11u && sc > 7u && dg > 6u && !c)
                 continue;
         }
         nlev = (int)k;
@@ -3069,7 +3509,8 @@ int eng_loop_load(const uint8_t *b, uint32_t n)
         d->part  = part_ok(e[5]) ? e[5] : PART(st.trk[d->trk].inst, st.trk[d->trk].algo);
         if ((d->flags & 7u) == LEV_KEY) {        /* (a lane entry: the whole tape's) */
             d->flags = LEV_KEY | LEV_GLOBAL;
-            d->trk = d->part = 0;
+            d->trk = 0;
+            d->part = e[5] >= 1u && e[5] <= 9u ? e[5] : 0;   /* (the CHORD: 1-8 a pad, 9 REST) */
         }
         d->d2    = e[6] & 127u;
         if ((d->flags & 7u) == LEV_KEY) {
@@ -3101,12 +3542,12 @@ int eng_quiet(void)
     return eng_voices() == 0 && eng_loop_quiet() && !step_playing && nheld == 0 &&
            silent_blocks >= (uint32_t)(0.3f * 44100.0f / (f32)CTRL);
 }
-int eng_layer_count(void)
+SMALL int eng_layer_count(void)
 {
     int t, c = 0;
     for (t = 0; t < NTRACK; t++) if (eng_seq_has(t)) c++;
     return c;
 }
-int eng_layer_rec(void)       { return (loop_state == LOOP_REC || loop_state == LOOP_DUB) ? (cur_trk + 1) : 0; }
+SMALL int eng_layer_rec(void)       { return (loop_state == LOOP_REC || loop_state == LOOP_DUB) ? (cur_trk + 1) : 0; }
 int eng_loop_used(void)       { return nlev; }
 uint32_t eng_loop_full(void)  { return loop_full; }
