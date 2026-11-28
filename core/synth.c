@@ -501,6 +501,9 @@ static const uint8_t GRID_TICKS[3]   = {48, 24, 12};
 static const f32 RATE_TICKS[6]       = {96.0f, 48.0f, 32.0f, 24.0f, 16.0f, 12.0f};
 
 int seq_bar_ticks(void)  { return METER_TICKS[st.seq[2] < 5 ? st.seq[2] : 0]; }
+/* bit e: the bar's eighth e starts a beat (6/8 counts dotted quarters, 7/8 is 2+2+3); STYLE OFFBEAT plays the rest */
+static const uint16_t METER_BEATS[5] = {0x55, 0x15, 0x155, 0x09, 0x15};
+int eng_beat(int e) { return e >= 0 && e < 16 && (METER_BEATS[st.seq[2] < 5 ? st.seq[2] : 0] >> e & 1u); }
 int seq_grid_ticks(void) { return GRID_TICKS[st.seq[4] < 3 ? st.seq[4] : 1]; }
 int seq_accent(int tick)
 {
@@ -2188,18 +2191,19 @@ static SMALL void loop_send(int i)
     mout_trk(t, 1, loop_nt[i], loop_vl[i]);
     loop_sent |= (uint8_t)(1u << i);
 }
-static SMALL void loop_add(int t, int note, uint32_t due, int vel)   /* on the schedule; out now if due now */
+static SMALL int loop_add(int t, int note, uint32_t due, int vel)   /* on the schedule, out now if due now: 1 */
 {
     int i;
-    if (track_muted(t) || note < 0 || note > 127 || loop_nn >= LOOP_NN) return;
+    if (track_muted(t) || note < 0 || note > 127 || loop_nn >= LOOP_NN) return 0;
     for (i = 0; i < loop_nn; i++)
-        if (loop_tk[i] == t && loop_nt[i] == note) return;   /* (both on one track: a pitch once) */
+        if (loop_tk[i] == t && loop_nt[i] == note) return 0; /* (both on one track: a pitch once) */
     loop_tk[loop_nn] = (uint8_t)t;
     loop_nt[loop_nn] = (uint8_t)note;
     loop_vl[loop_nn] = (uint8_t)vel;
     loop_due[loop_nn] = due;
     if (due == blkno) loop_send(loop_nn);
     loop_nn++;
+    return 1;
 }
 static SMALL int loop_name(int pad, int bar)     /* what loop_show says of PAD on BAR */
 {
@@ -2210,7 +2214,7 @@ static SMALL int loop_name(int pad, int bar)     /* what loop_show says of PAD o
 /* SIX, the sixteenth in blocks, rolls the chord up after the bass (UP); 0 strikes it all at once */
 static SMALL void loop_strike(int pad, int bar, int ct, int bt, uint32_t six)
 {
-    int nt[CHORD_MAX + 1], i, n, root = key_root(eng_key_at(bar)), base, ctr = ch_ctr, last_n = ch_last_n,
+    int nt[CHORD_MAX + 1], i, k, n, root = key_root(eng_key_at(bar)), base, ctr = ch_ctr, last_n = ch_last_n,
         last_pad = ch_last_pad;
     uint8_t out[CHORD_MAX], last[CHORD_MAX];
     ChUser u;
@@ -2229,17 +2233,17 @@ static SMALL void loop_strike(int pad, int bar, int ct, int bt, uint32_t six)
             for (i = 0; i < CHORD_MAX; i++) ch_last[i] = last[i];
             ch_last_n = last_n;
             ch_last_pad = last_pad;
-            for (i = 0; i < n; i++)
-                loop_add(ct, out[i], blkno + six * (uint32_t)(six ? i + 1 : 0) + human_late(), human_vel(100));
+            for (i = k = 0; i < n; i++)          /* (UP: spaced by the notes taken, not those refused) */
+                k += loop_add(ct, out[i], blkno + six * (uint32_t)(six ? k + 1 : 0) + human_late(), human_vel(100));
         }
     }
     if (!six && bt >= 0) loop_add(bt, base - 12, blkno + human_late(), human_vel(100));
     loop_show = loop_name(pad, bar);
 }
-/* STYLE (spare[3]): BLOCK holds the chord the bar; PULSE and OFFBEAT add the eighth the playhead is in to what is
- * compared, so each eighth ends it and strikes it again, OFFBEAT only between the beats (the 2nd, 4th... eighth of
- * the bar, the chord named through the silent ones); UP rolls it up a sixteenth at TEMPO a note (DTICKS: this block's
- * clock ticks). */
+/* STYLE (spare[3]): BLOCK holds the chord the bar; PULSE and OFFBEAT add the eighth heard (REV counts from the bar's
+ * end) to what is compared, so each eighth ends it and strikes it again, OFFBEAT only on the eighths that start no beat
+ * (eng_beat), the chord named through the silent ones; UP rolls it up a sixteenth at TEMPO a note (DTICKS: this
+ * block's clock ticks). A note due on a track muted since is dropped (loop_vl 0), never sent. */
 static void loop_tick(f32 dticks)
 {
     int s = loop_state, style = st.spare[3] & 3, bar, from, c, ct, bt, e = -1, i;
@@ -2253,19 +2257,24 @@ static void loop_tick(f32 dticks)
     c = eng_chord_at(bar, &from);
     ct = eng_loop_track(0);
     bt = eng_loop_track(1);
-    if (style == 1 || style == 3) e = ((int)loop_pos % seq_bar_ticks()) / 48;
-    else if (style == 2 && dticks > 0.0f && !(six = (uint32_t)(24.0f / dticks + 0.5f))) six = 1;
+    if (style == 1 || style == 3) {
+        int bt_ = seq_bar_ticks(), p = (int)loop_pos % bt_;
+        e = (st.tape[0] == TAPE_SPD_REV ? bt_ - 1 - p : p) / 48;
+    } else if (style == 2 && dticks > 0.0f && !(six = (uint32_t)(24.0f / dticks + 0.5f))) six = 1;
     sig = (c + 1) | (from + 1) << 4 | (ct + 1) << 10 | (bt + 1) << 13 | (lane_rs[bar] & 15) << 16 | (e + 1) << 20;
     if (sig != loop_sig) {
         loop_offs();
         loop_sig = sig;
         if (c >= 0 && c < 8) {                   /* (8: REST) */
-            if (style == 3 && !(e & 1)) loop_show = loop_name(c, bar);
+            if (style == 3 && eng_beat(e)) loop_show = loop_name(c, bar);
             else loop_strike(c, bar, ct, bt, six);
         }
     }
     for (i = 0; i < loop_nn; i++)
-        if (!(loop_sent >> i & 1u) && (int32_t)(blkno - loop_due[i]) >= 0) loop_send(i);
+        if (!(loop_sent >> i & 1u) && loop_vl[i] && (int32_t)(blkno - loop_due[i]) >= 0) {
+            if (track_muted(loop_tk[i])) loop_vl[i] = 0;
+            else loop_send(i);
+        }
 }
 
 static uint8_t latched_pads;                     /* HOLD's pads: bit p, pad p */

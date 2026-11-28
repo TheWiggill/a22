@@ -2544,8 +2544,8 @@ static void draw_chord_feel(void)
                 g_rect(8.0f + (f32)(c + 1) * w * 0.5f, y + h - (f32)(c + 1) * h / 3.0f, 224.0f - (f32)(c + 1) * w * 0.5f,
                        h / 3.0f - 1.0f, 0.8f);
         else
-            for (c = style == 3; c < n; c += style == 3 ? 2 : 1)   /* PULSE: every eighth; OFFBEAT: the "and"s */
-                g_rect(8.0f + (f32)c * w + 1.5f, y, w - 3.0f, h, 0.8f);
+            for (c = 0; c < n; c++)              /* PULSE: every eighth; OFFBEAT: those that start no beat */
+                if (style == 1 || !eng_beat(c)) g_rect(8.0f + (f32)c * w + 1.5f, y, w - 3.0f, h, 0.8f);
     }
     put_s(put_i(put_s(s, "HUMAN "), st.spare[4]), st.spare[4] ? ": LATE, SOFT" : ": ON THE GRID");
     g_color(st.spare[4] ? GC_WHITE : GC_SLATE);

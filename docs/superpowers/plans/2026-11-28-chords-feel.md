@@ -24,8 +24,9 @@ fm1-base device build.
 1. **STYLE applies to the chord and its bass alike.** BLOCK is sprint 3's loop, to the byte. PULSE strikes both again
    on every eighth (the off and the new on in the same block). UP plays the bass at the bar, then the chord's notes from
    the lowest up, a sixteenth apart at TEMPO, and holds them. OFFBEAT sounds both on the eighths between the beats
-   only (the 2nd, 4th, 6th... eighth of the bar), each ending at the next eighth. Eighths are counted from the bar's
-   start, so 7/8 has seven and its last is an off-beat.
+   only, each ending at the next eighth: the 2nd, 4th, 6th... in 4/4, 3/4 and 5/4; in 6/8 (two dotted-quarter beats)
+   the 2nd, 3rd, 5th and 6th; in 7/8 (2+2+3) the 2nd, 4th, 6th and 7th. Eighths are counted as heard, so in REV
+   from the bar's end. (Amended after the final review: the first build used plain parity.)
 2. **HUMAN, 0 to 100.** Each note is late by up to HUMAN × 0.25 ms (25 ms at 100) and its velocity lower by up to
    HUMAN × 0.3 (100 becomes 70 at most), picked anew for every note. In the loop every note, bass too. On a pad played
    by hand every note but the lowest, so the key still answers at once. Chord memory (MEMORY, SCALE, SHAPE) and single

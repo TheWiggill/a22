@@ -183,9 +183,11 @@ old notes end and the new start, as voices with `seq` 2 (no tape or live off end
 channels. Each note is kept on a short schedule (the block it goes out in, its velocity, whether it went out), and
 the offs are those that went out, whatever changed since, so a note whose off comes first never sounds;
 `tape_release_seq` (stop, the loop's wrap, a jump) ends them, and so does the tape leaving PLAY by any path. FEEL
-fills in the schedule: STYLE PULSE and OFFBEAT add the eighth the playhead is in to what is compared (each eighth ends
-the chord and strikes it again, OFFBEAT only on the off-beats), UP gives each chord note a sixteenth more at TEMPO,
-and HUMAN adds up to 25 ms and takes up to 30 off the velocity from a generator reset at start. HUMAN also adds to
+fills in the schedule: STYLE PULSE and OFFBEAT add the eighth heard (REV counts from the bar's end) to what is
+compared (each eighth ends the chord and strikes it again, OFFBEAT only on the eighths `eng_beat` says start no beat:
+METER's grouping, 6/8 in dotted quarters, 7/8 as 2+2+3), UP gives each chord note a sixteenth more at TEMPO,
+and HUMAN adds up to 25 ms and takes up to 30 off the velocity from a generator reset at start. A note due on a track
+muted since it was scheduled is dropped. HUMAN also adds to
 the delays STRUM writes into a pad's `ChSlot`, past its lowest note. A MIX OUT MIDI track starts no voice in
 `voice_on_ex`, whatever plays it.
 

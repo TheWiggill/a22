@@ -9,7 +9,7 @@
  *   sequencers  the tape, STEP and RIFF take a pad's notes
  *   smooth      SMOOTH voicing: each chord close to the last, and OCT still moves it
  *   saved       MODE PADS, the set and SMOOTH in the saved state, nonsense clamped
- *   controls    the CHORDS page: hold ARP, its two subpages' columns, EDIT + GLO, GLO without CHORD
+ *   controls    the CHORDS page: hold ARP, its subpages' columns, EDIT + GLO, GLO without CHORD
  *   screen      the eight cards drawn, the held pad alone lit, the last chord's notes, the buttons' lights
  *   hold_mid    HOLD switched on under a held pad or key: it is latched, and ends as a latched one does
  *   last_name   the last chord's name stays the one that sounded

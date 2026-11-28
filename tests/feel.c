@@ -86,6 +86,7 @@ static void styles(void)
     static uint8_t sb[4096], lb[256];
     uint32_t sn, ln;
     const void *p;
+    uint8_t got[64];
     int k, ok, t0, s, i;
 
     chords4(); st.spare[3] = 1;                  /* PULSE */
@@ -102,6 +103,13 @@ static void styles(void)
     CHECK(mo_n(0x90, 48) == 1 && mo_n(0x91, 36) == 1, "UP: held to the bar's end");
     tap(H1_BTN_PLAY);
     CHECK(exact(), "UP: and its offs");
+    chords4(); st.spare[3] = 2; st.spare[2] = 4; st.chord[2] = 3;   /* both on T1, VOICING +BASS: the roll still a */
+    tap(H1_BTN_PLAY); go(400); tap(H1_BTN_PLAY);                   /* sixteenth after the bass */
+    CHECK(near(on_ms(1, 48, 0) - on_ms(1, 36, 0), 61) && exact(), "UP, +BASS on one track: the chord a sixteenth after the bass");
+    chords4(); st.spare[3] = 2; st.glo[0] = 40;  /* muted in the middle of the roll (a sixteenth 375 ms) */
+    tap(H1_BTN_PLAY); go(200);
+    st.trk[0].mute = 1; go(1600); tap(H1_BTN_PLAY);
+    CHECK(mo_n(0x90, -1) == 0 && mo_n(0x91, 36) == 1 && exact(), "UP, T1 muted after the bass: the rest of the roll never goes out");
     chords4(); st.spare[3] = 2;                  /* stopped in the middle of the roll */
     tap(H1_BTN_PLAY); go(20); tap(H1_BTN_PLAY); go(400);
     CHECK(mo_n(0x91, 36) == 1 && mo_n(0x90, 55) == 0 && exact() && gated() == 0,
@@ -119,10 +127,25 @@ static void styles(void)
     tap(H1_BTN_PLAY);
     CHECK(restruck_clean() && exact(), "OFFBEAT: and its offs");
 
-    chords4(); st.spare[3] = 3; st.seq[2] = 4;   /* 7/8: seven eighths, the off-beats the 2nd, 4th and 6th */
+    chords4(); st.spare[3] = 3; st.seq[2] = 4;   /* 7/8 (2+2+3): beats on eighths 1, 3, 5; off-beats 2, 4, 6, 7 */
     go(30); lane(0, 3, 0); lane(1, 3, 3); nmo = 0;
     tap(H1_BTN_PLAY); go(800); tap(H1_BTN_PLAY);
-    CHECK(mo_n(0x90, 48) == 3 && exact(), "OFFBEAT in 7/8: three a bar");
+    CHECK(mo_n(0x90, 48) == 4 && exact(), "OFFBEAT in 7/8: four a bar, the last eighth one of them");
+    chords4(); st.spare[3] = 3; st.seq[2] = 3;   /* 6/8: beats on eighths 1 and 4; off-beats 2, 3, 5, 6 */
+    go(30); lane(0, 3, 0); lane(1, 3, 3); nmo = 0;
+    t0 = (int)ms;
+    tap(H1_BTN_PLAY); go(680); tap(H1_BTN_PLAY);
+    CHECK(mo_n(0x90, 48) == 4 && near(on_ms(1, 48, 2) - on_ms(1, 48, 1), 244) && exact(),
+          "OFFBEAT in 6/8: four a bar, none on its second beat");
+
+    chords4(); st.spare[3] = 3; st.tape[0] = TAPE_SPD_REV;   /* REV: off the beat as heard */
+    t0 = (int)ms;
+    tap(H1_BTN_PLAY); go(20);
+    CHECK(ons_of(1, got) == 0, "OFFBEAT in REV: the first eighth heard is silent");
+    go(880);
+    CHECK(ons_of(1, got) == 12 && near(on_ms(1, got[0], 0) - t0, 150), "OFFBEAT in REV: four strikes, off the beat");
+    tap(H1_BTN_PLAY);
+    CHECK(exact(), "and their offs");
 
     for (s = 1; s < 4; s++)                      /* every style: what ends or moves the tape under a chord */
         for (i = 0; i < 12; i++) {
@@ -197,9 +220,14 @@ static void human(void)
     CHECK(late && !wide, "the chord's notes a little apart, never more than HUMAN allows");
     CHECK(restruck_clean() && exact() && gated() == 0, "HUMAN 100: every on has its off");
 
-    chords4(); st.spare[4] = 100; st.spare[3] = 1; st.glo[0] = 300;   /* PULSE at 300 BPM: an eighth 100 ms */
-    tap(H1_BTN_PLAY); go(3000); tap(H1_BTN_PLAY); go(100);
-    CHECK(restruck_clean() && exact() && gated() == 0, "HUMAN 100, PULSE at 300: no note on past its own off");
+    for (late = 1, b = 0; b < 24; b++) {         /* stopped, or STYLE turned, inside HUMAN's delay */
+        chords4(); st.spare[4] = 100; st.spare[3] = 1;
+        tap(H1_BTN_PLAY); go(100 + b * 11);
+        if (b & 1) { st.spare[3] = 2; go(3); }
+        tap(H1_BTN_PLAY); go(100);
+        late &= restruck_clean() && exact() && gated() == 0;
+    }
+    CHECK(late, "HUMAN 100: stopped or STYLE turned at 24 moments, no note on past its own off");
 
     fresh(); st.chord[0] = CHORD_PADS; st.spare[4] = 100;   /* a pad by hand */
     eng_post(EV_PAD_ON, 0); go(1);

@@ -339,6 +339,7 @@ typedef struct SeqInfo {
 
 void eng_seq_info(SeqInfo *si);
 int seq_bar_ticks(void);
+int eng_beat(int e);                     /* 1: the bar's eighth E starts a beat (METER's grouping) */
 int seq_grid_ticks(void);
 int seq_accent(int tick_in_bar);
 

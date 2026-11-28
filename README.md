@@ -211,7 +211,8 @@ its chords.
 
 **FEEL.** The fourth subpage. K1 **STYLE** is how the loop plays each chord, and its bass with it: BLOCK holds it for
 the bar; PULSE strikes it again every eighth; UP plays the bass, then the chord's notes from the lowest up a sixteenth
-apart, and holds them; OFFBEAT plays it only between the beats (the second, fourth... eighth of the bar). K2 **HUMAN**
+apart, and holds them; OFFBEAT plays it only on the eighths between the beats (6/8 counts its two beats in dotted
+quarters, 7/8 is 2+2+3), as heard, in REV too. K2 **HUMAN**
 plays the loop's notes, and a pad's notes after its lowest, up to 25 ms late and up to 30 softer at 100, note by note;
 at 0 they are on the grid. Chord memory and single keys stay as played. K3 **SUGGEST** outlines in gold up to three
 pads that follow the pad in hand well, one for each root, a fifth down first (after C: F, G, A MIN), and blinks their
