@@ -19,6 +19,12 @@ A22's own history starts here. It is derived from h1 as of its 0.3.0; h1's histo
   keeps it, and MIDI's all notes off ends a MIDI one.
 - `tests/pads.c` and `tests/pads.txt`. Not yet timed on an FM-1.
 
+**CYCLE: KEYS out, for flash**
+- CYCLE's KEYS bank (piano and electric piano as single cycles, which keep neither a piano's attack nor its decay;
+  ELECTRIC and FM-4 play keys) is taken out: 16.5 KB of flash for the chord loop. Its two places are now **STR+RD**
+  and **STEP-S+R**: STRING on the left and REED on the right, SPREAD bringing the reed in (at 0 they are STRING).
+  The other three banks are the same to the bit. A song saved on KEYS or STEP-KEY plays the blend.
+
 **Your own chord pads**
 - CHORDS' K3 **TYPE** and K4 **INV** edit the pad last played. Keys held beside the pads with **EDIT + GLO** store
   their chord in it, named when it is a known one (`PAD 1 F# MAJ`), MEM when not. An edited pad has a gold dot.

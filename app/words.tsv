@@ -21,7 +21,8 @@ SUB-808	sub eight oh eight
 ZAP-BASS	zap bass
 STEP-STR	step string
 STEP-RD	step reed
-STEP-KEY	step keys
+STR+RD	string and reed
+STEP-S+R	step string and reed
 STEP-VOX	step voice
 ORCH	orchestra
 HARMON	harmonic

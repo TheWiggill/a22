@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Writes core/wave_data.c: WAVE's eight banks of fifteen single-cycle waves (inst_wave.c), and
-core/wave_akwf.c: CYCLE's four, from the AKWF cycles in tools/akwf_banks.json (tools/akwf.py).
+core/wave_akwf.c: CYCLE's three, from the AKWF cycles in tools/akwf_banks.json (tools/akwf.py).
 
     python3 tools/gen_wavetables.py
 
@@ -13,7 +13,7 @@ Each wave is kept at six levels, an octave apart: level k has WT_H >> k harmonic
 fewer than 32). inst_wave.c reads the level whose highest harmonic stays under ~18 kHz at the note it plays,
 so a high note has nothing above the Nyquist frequency to fold back (mipmapped wavetables). The samples are
 16-bit; wave_unit turns them back into the units the generator made them in. About 141 KB of flash, and
-CYCLE's four banks (core/wave_akwf.c, with their own akwf_unit, so WAVE's stay as they were) about 64 KB.
+CYCLE's three banks (core/wave_akwf.c, with their own akwf_unit, so WAVE's stay as they were) about 48 KB.
 """
 import json
 import math
@@ -244,9 +244,9 @@ def main():
                  ["/* A22 - WAVE's wavetables: 8 banks x 15 waves, each at 6 levels an octave apart (fewer harmonics in",
                   " * fewer samples), 16-bit. Written by tools/gen_wavetables.py: do not edit. */"], "wave", "WT_BANKS", 8)
     write_tables(akwf_banks(), os.path.join("core", "wave_akwf.c"),
-                 ["/* A22 - CYCLE's wavetables: 4 banks x 15 single cycles from Adventure Kid Waveforms (AKWF, CC0 1.0,",
+                 ["/* A22 - CYCLE's wavetables: 3 banks x 15 single cycles from Adventure Kid Waveforms (AKWF, CC0 1.0,",
                   " * docs/WAVETABLES.md), each at 6 levels an octave apart, 16-bit. Written by tools/gen_wavetables.py",
-                  " * from tools/akwf_banks.json: do not edit. */"], "akwf", "AK_BANKS", 4, with_shape=False)
+                  " * from tools/akwf_banks.json: do not edit. */"], "akwf", "AK_BANKS", 3, with_shape=False)
 
 
 if __name__ == "__main__":

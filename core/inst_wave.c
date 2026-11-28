@@ -14,10 +14,11 @@
  *                       ~15 cents) and reads further along the bank, so the width grows over the whole turn
  *   K4 (ORANGE) FILTER  low-pass cutoff (Mod-Env and velocity open it)
  *
- * CYCLE (engine 13) is the same player on four other banks (core/wave_akwf.c: single cycles of recorded
- * strings, reeds, keys and voice from Adventure Kid Waveforms, CC0), each twice: smooth, and stepped (STEP-),
- * where the place moves from whole wave to whole wave (a quick glide between, so nothing clicks). Each engine
- * keeps its own state (WaveEng), so both can sound at once on the tape. */
+ * CYCLE (engine 13) is the same player on three other banks (core/wave_akwf.c: single cycles of recorded
+ * strings, reeds and voice from Adventure Kid Waveforms, CC0), each twice: smooth, and stepped (STEP-),
+ * where the place moves from whole wave to whole wave (a quick glide between, so nothing clicks). Its third
+ * places (STR+RD, STEP-S+R: KEYS's, until its bank went for flash) read STRING on the left and REED on the right,
+ * so SPREAD brings the reed in. Each engine keeps its own state (WaveEng), so both can sound at once on the tape. */
 #include "internal.h"
 #include "dsp.h"
 #include "wave_data.h"
@@ -25,20 +26,22 @@
 typedef struct WaveEng {
     const int16_t *pcm;                          /* its banks */
     const f32 *unit;                             /* their 16-bit samples times this: the generator's units */
-    const uint8_t *bank_of, *stepped;            /* each algorithm's bank, and whether it steps */
-    int bank, step;
+    const uint8_t *bank_of, *right_of, *stepped; /* each algorithm's bank, its right side's, and whether it steps */
+    int bank, right, step;
     f32 pos, scan, spread, det, cut, q;
     f32 lev, place;                              /* (the picture's) */
 } WaveEng;
 
 static const uint8_t WAVE_BANK[NALGO] = {0, 1, 2, 3, 4, 5, 6, 7}, WAVE_STEP[NALGO] = {0};
-static const uint8_t CYC_BANK[NALGO] = {0, 1, 2, 3, 0, 1, 2, 3}, CYC_STEP[NALGO] = {0, 0, 0, 0, 1, 1, 1, 1};
-static WaveEng WV = {wave_pcm, &wave_unit, WAVE_BANK, WAVE_STEP, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-static WaveEng CY = {akwf_pcm, &akwf_unit, CYC_BANK, CYC_STEP, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+static const uint8_t CYC_BANK[NALGO] = {0, 1, 0, 2, 0, 1, 0, 2}, CYC_STEP[NALGO] = {0, 0, 0, 0, 1, 1, 1, 1};
+static const uint8_t CYC_RIGHT[NALGO] = {0, 1, 1, 2, 0, 1, 1, 2};     /* (STRING 0, REED 1, VOICE 2) */
+static WaveEng WV = {wave_pcm, &wave_unit, WAVE_BANK, WAVE_BANK, WAVE_STEP, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+static WaveEng CY = {akwf_pcm, &akwf_unit, CYC_BANK, CYC_RIGHT, CYC_STEP, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
 static void wt_block(WaveEng *e, const Blk *b)
 {
     e->bank   = e->bank_of[b->algo & 7];
+    e->right  = e->right_of[b->algo & 7];
     e->step   = e->stepped[b->algo & 7];
     e->pos    = b->k[0] * (f32)(WT_WAVES - 1);
     e->scan   = b->k[1];
@@ -109,7 +112,7 @@ static void wt_render(const WaveEng *e, Voice *v, const Blk *b, f32 *out_l, f32 
     ml = pl - (f32)ial;
     mr = pr - (f32)iar;
     tal = e->pcm + (e->bank * WT_WAVES + ial) * WT_STRIDE + wave_off[lev]; tbl = tal + WT_STRIDE;
-    tar = e->pcm + (e->bank * WT_WAVES + iar) * WT_STRIDE + wave_off[lev]; tbr = tar + WT_STRIDE;
+    tar = e->pcm + (e->right * WT_WAVES + iar) * WT_STRIDE + wave_off[lev]; tbr = tar + WT_STRIDE;
 
     fc = clampf(e->cut * exp2fx(v->menv * b->menv_amt * 3.4f + (v->vel_f - 0.5f) * b->vel_sens * 1.6f),
                 60.0f, 18500.0f);
@@ -219,7 +222,7 @@ const InstDef inst_cycle = {
     "CYCLE",
     {255, 170, 64},
     {"WAVE", "SCAN", "SPREAD", "FILTER"},
-    {"STRING", "REED", "KEYS", "VOICE", "STEP-STR", "STEP-RD", "STEP-KEY", "STEP-VOX"},
+    {"STRING", "REED", "STR+RD", "VOICE", "STEP-STR", "STEP-RD", "STEP-S+R", "STEP-VOX"},
     {
         {50, 20, 30, 72},            /* K1..K4 defaults */
         0,                           /* algo: STRING */

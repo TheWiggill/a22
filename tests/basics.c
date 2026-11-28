@@ -12,6 +12,7 @@
  *                   whole turn, on every bank of WAVE and of CYCLE
  *   CYCLE's STEP-   its STEP- algorithms read whole waves (nearby K1 sounds the same), the others morph; with
  *                   SPREAD up, the right side glides from wave to wave as smoothly as the left
+ *   CYCLE's blends  STR+RD and STEP-S+R: STRING on the left, REED on the right, STRING alone at SPREAD 0
  *   MIDI out        keys, the arpeggiator and the tape go out, CC 20-23 with the knobs, nothing that came in
  *                   is sent back, and HUSH tells the computer (CC 123)
  *
@@ -255,6 +256,32 @@ static int loop_state(void)
     return si.loop_state;
 }
 
+/* ---- CYCLE's player alone, as the engine runs it: algorithm a, K1 at 0.5, SPREAD sp, 40 blocks of a C4 into l
+ * and r (no envelope, gain or effect: the waves as read) ---- */
+static void cycle_raw(int a, f32 sp, f32 *l, f32 *r)
+{
+    static Voice v;
+    Blk b;
+    int i;
+    memset(&b, 0, sizeof b);
+    memset(&v, 0, sizeof v);
+    b.k[0] = 0.5f; b.k[1] = 0.0f; b.k[2] = sp; b.k[3] = 0.72f;
+    b.algo = a; b.sr = 44100.0f; b.isr = 1.0f / 44100.0f;
+    v.pitch = v.target = 60.0f; v.vel_f = 0.8f; v.r1 = 0.37f; v.menv = 1.0f;
+    inst_cycle.block(&b);
+    inst_cycle.note(&v, &b);
+    for (i = 0; i < 40; i++)
+        inst_cycle.render(&v, &b, l + i * 64, r + i * 64, 64);
+}
+static int same(const f32 *a, const f32 *b) { return !memcmp(a, b, 40 * 64 * sizeof a[0]); }
+static int near(const f32 *a, const f32 *b)    /* (within rounding: left + (right - left) at full SPREAD) */
+{
+    int i;
+    for (i = 0; i < 40 * 64; i++)
+        if (fabsf(a[i] - b[i]) > 1e-5f) return 0;
+    return 1;
+}
+
 int main(void)
 {
     static uint8_t blob[sizeof(H1State)], lblob[H1_LOOP_MAX];
@@ -334,6 +361,21 @@ int main(void)
             printf("  CYCLE %s, SPREAD 100: the right side's largest kink %.2f times the left's\n",
                    h1_algo_name(12, a), s.energy);
         CHECK(s.energy > 0.0 && s.energy <= 1.5, "a STEP- algorithm's right side steps as smoothly as its left");
+    }
+
+    /* ---- CYCLE's blends: STR+RD and STEP-S+R read STRING on the left and REED on the right, so SPREAD brings REED in ---- */
+    {
+        static f32 bl[2560], br[2560], sl[2560], sr[2560], rl[2560], rr[2560];
+        int k;
+        CHECK(!strcmp(inst_cycle.algo[2], "STR+RD") && !strcmp(inst_cycle.algo[6], "STEP-S+R"), "the blends' names");
+        for (k = 0; k < 2; k++) {                /* (2 and STRING 0, REED 1; 6 and STEP-STR 4, STEP-RD 5) */
+            int blend = k ? 6 : 2, str = k ? 4 : 0, rd = k ? 5 : 1;
+            cycle_raw(blend, 0.0f, bl, br); cycle_raw(str, 0.0f, sl, sr);
+            CHECK(same(bl, sl) && same(br, sr), "a blend at SPREAD 0 is STRING, to the bit");
+            cycle_raw(blend, 1.0f, bl, br); cycle_raw(str, 1.0f, sl, sr); cycle_raw(rd, 1.0f, rl, rr);
+            CHECK(same(bl, sl), "at full SPREAD its left is STRING's");
+            CHECK(near(br, rr) && !near(br, sr), "and its right REED's");
+        }
     }
 
     /* ---- the tape: a take, its notes and a knob out over MIDI, saved, a power cycle, loaded, played ---- */

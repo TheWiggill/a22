@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetches the 60 single cycles CYCLE's four banks are made from, and writes their harmonics to
+"""Fetches the 45 single cycles CYCLE's three banks are made from, and writes their harmonics to
 tools/akwf_banks.json (which tools/gen_wavetables.py reads) and the credits to docs/WAVETABLES.md.
 
     python3 tools/akwf.py
@@ -46,12 +46,6 @@ BANKS = [
         "AKWF_altosax/AKWF_altosax_0020", "AKWF_altosax/AKWF_altosax_0013", "AKWF_oboe/AKWF_oboe_0005",
         "AKWF_clarinett/AKWF_clarinett_0023", "AKWF_altosax/AKWF_altosax_0011", "AKWF_altosax/AKWF_altosax_0025",
         "AKWF_altosax/AKWF_altosax_0010", "AKWF_clarinett/AKWF_clarinett_0020", "AKWF_altosax/AKWF_altosax_0005"]),
-    ("KEYS", "piano and electric piano, dark to bright", [
-        "AKWF_piano/AKWF_piano_0010", "AKWF_piano/AKWF_piano_0015", "AKWF_epiano/AKWF_epiano_0012",
-        "AKWF_epiano/AKWF_epiano_0010", "AKWF_epiano/AKWF_epiano_0040", "AKWF_epiano/AKWF_epiano_0003",
-        "AKWF_epiano/AKWF_epiano_0052", "AKWF_piano/AKWF_piano_0028", "AKWF_epiano/AKWF_epiano_0021",
-        "AKWF_epiano/AKWF_epiano_0049", "AKWF_epiano/AKWF_epiano_0032", "AKWF_piano/AKWF_piano_0018",
-        "AKWF_epiano/AKWF_epiano_0016", "AKWF_piano/AKWF_piano_0002", "AKWF_epiano/AKWF_epiano_0008"]),
     ("VOICE", "human voice, dark to bright", [
         "AKWF_hvoice/AKWF_hvoice_0007", "AKWF_hvoice/AKWF_hvoice_0024", "AKWF_hvoice/AKWF_hvoice_0087",
         "AKWF_hvoice/AKWF_hvoice_0053", "AKWF_hvoice/AKWF_hvoice_0004", "AKWF_hvoice/AKWF_hvoice_0026",
@@ -82,7 +76,7 @@ def harmonics(path):
 def main():
     out = {"source": REPO, "commit": COMMIT, "licence": "CC0 1.0", "banks": []}
     md = ["# CYCLE's wavetables", "",
-          "CYCLE's four banks are made from single-cycle waves of [Adventure Kid Waveforms (AKWF)]"
+          "CYCLE's three banks are made from single-cycle waves of [Adventure Kid Waveforms (AKWF)]"
           f"({REPO}) by Kristoffer Ekstrand, CC0 1.0 (public domain dedication: free to use in anything, with no",
           "credit owed; credited here all the same). They are read at commit "
           f"`{COMMIT[:7]}`.", "",

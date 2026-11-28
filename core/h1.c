@@ -53,9 +53,10 @@ static const uint8_t ALGO_K0[][NALGO][4] = {
     {{50, 0, 40, 10}, {50, 12, 0, 6}, {20, 0, 0, 8}, {36, 0, 60, 10},
      {50, 0, 0, 12}, {36, 6, 56, 8}, {50, 46, 52, 6}, {50, 0, 30, 10}},
     /* 12 CYCLE    (K1 WAVE, K2 SCAN, K3 SPREAD, K4 FILTER):
-     *   STRING, REED, KEYS, VOICE, STEP-STR, STEP-RD, STEP-KEY, STEP-VOX (the STEP- ones scan further) */
-    {{50, 20, 30, 72}, {44, 16, 24, 74}, {36, 28, 30, 78}, {50, 30, 36, 70},
-     {14, 64, 30, 72}, {14, 60, 24, 74}, {14, 64, 30, 78}, {14, 70, 36, 70}},
+     *   STRING, REED, STR+RD, VOICE, STEP-STR, STEP-RD, STEP-S+R, STEP-VOX (the STEP- ones scan further; the
+     *   blends' SPREAD half up, so the reed is heard) */
+    {{50, 20, 30, 72}, {44, 16, 24, 74}, {50, 20, 50, 72}, {50, 30, 36, 70},
+     {14, 64, 30, 72}, {14, 60, 24, 74}, {14, 64, 50, 72}, {14, 70, 36, 70}},
     /* 13 SKINS    (K1 TUNE, K2 DECAY, K3 TONE, K4 ROOM):
      *   STUDIO, LIVE, TIGHT, VINTAGE, ORCH, HALL, MARCH, SHELLAC (ROOM 0: the reflections off) */
     {{50, 50, 60, 0}, {50, 60, 56, 58}, {52, 34, 66, 0}, {46, 50, 42, 14},

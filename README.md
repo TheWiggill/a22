@@ -42,7 +42,7 @@ together. Each algorithm keeps its own knob settings.
 | **PERC** | tuned percussion: eight modes a note, sympathetic strings at the top of SPACE | HANDPAN, MARIMBA, KALIMBA, TABLA, WOOD, GAMELAN, STEEL, GLITCH | PITCH, MALLET, RING, SPACE |
 | **WAVE** | wavetables: eight banks of fifteen waves, morphing, band-limited per octave | HARMON, ORGAN, VOX, DIGI, PULSE, SYNC, GLASS, GROWL | WAVE, SCAN, SPREAD, FILTER |
 | **CHIP** | 8-bit console voices: pulses, stepped triangle, noise, arpeggios | PULSE, TRI, NOISE, ARP, BASS, LEAD, DRUM, DUET | DUTY, SWEEP, ARP, CRUSH |
-| **CYCLE** | WAVE's player on single cycles of recorded instruments ([AKWF](docs/WAVETABLES.md)): four banks, each smooth and stepped | STRING, REED, KEYS, VOICE, STEP-STR, STEP-RD, STEP-KEY, STEP-VOX | WAVE, SCAN, SPREAD, FILTER |
+| **CYCLE** | WAVE's player on single cycles of recorded instruments ([AKWF](docs/WAVETABLES.md)): three banks, each smooth and stepped, and STRING and REED blended (SPREAD brings the reed in) | STRING, REED, STR+RD, VOICE, STEP-STR, STEP-RD, STEP-S+R, STEP-VOX | WAVE, SCAN, SPREAD, FILTER |
 | **SKINS** | two recorded drum kits ([Virtuosity Drums and VCSL](docs/SAMPLES.md)), a drum on every note: acoustic, and marching and orchestral, each dry, in a room, tight and vintage | STUDIO, LIVE, TIGHT, VINTAGE, ORCH, HALL, MARCH, SHELLAC | TUNE, DECAY, TONE, ROOM |
 
 ## Effects

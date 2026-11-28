@@ -100,6 +100,10 @@ cutting all of sprint 4 is not enough by itself. Sprint 1 ran 32% over its estim
 estimated at 8 KB, would leave 3,716 B of 11,908. Sprint 2 came in 5% over its estimate. SRAM is fine: 920 B over
 the spare against 200 B estimated for both. The owner's choice is due before sprint 3.
 
+**The owner's choice (2026-11-28): CYCLE's KEYS bank goes** (16.5 KB of data; its two places become STR+RD and
+STEP-S+R, STRING and REED blended). Expected about 28 KB free afterwards, to be read from CI's next build of
+`chords-edit`: the gate is then passed with room for an overrun.
+
 ## Sprint 3: the chord loop
 
 - [ ] **First, the empty tape:** a tape with only lane entries has a length, plays, saves and loads.
