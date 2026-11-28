@@ -316,8 +316,9 @@ enum {
     EV_SNAP_LOAD,                /* load patch from snapshot 0..7 */
     EV_MIDI_OFF,                 /* MIDI's all notes off (CC 123): the notes MIDI plays end, the tape plays on */
     EV_PUNCH,                    /* a punch 1-8 starts, 0 ends it; bit 23: the tape's (the hand's wins) */
-    EV_LANE,                     /* the key lane: a = the bar 0-31, bits 16-17 the field (0 ROOT, 1 SCALE, 2 DEG),
-                                  * bits 18-22 its value (ROOT 0-11, SCALE 0-7, DEG 0-6; 31: none) (eng_post_lane) */
+    EV_LANE,                     /* the key lane: a = the bar 0-31, bits 16-17 the field (0 ROOT, 1 SCALE, 2 DEG,
+                                  * 3 CHORD), bits 18-22 its value (ROOT 0-11, SCALE 0-7, DEG 0-6, CHORD 0-7 a pad
+                                  * and 8 REST; 31: none) (eng_post_lane) */
     EV_PAD_ON, EV_PAD_OFF        /* a chord pad down or up: a = the pad 0-7 */
 };
 enum { LOOP_EMPTY, LOOP_IDLE, LOOP_ARMED, LOOP_REC, LOOP_PLAY, LOOP_DUB };
@@ -346,7 +347,9 @@ void eng_post_note(int on, int note, int vel, int from_midi);
 void eng_post_auto(int knob, int val);
 void eng_post_auto_in(int knob, int val);  /* the same, set over MIDI in: on the tape, never sent back out */
 void eng_post_lane(int bar, int field, int value);   /* EV_LANE: a lane entry's ROOT, SCALE or DEG (31: none) */
-int eng_lane_get(int bar, int field);    /* the entry starting at BAR: its ROOT, SCALE or DEG, or -1 for none */
+int eng_lane_get(int bar, int field);    /* the entry starting at BAR: its ROOT, SCALE, DEG or CHORD (0-7 a pad, 8
+                                          * REST), or -1 for none */
+int eng_chord_at(int bar, int *from);    /* the CHORD in force at BAR (-1 none), and the bar that set it (-1) */
 uint8_t eng_key_at(int bar);             /* the key in force at BAR (GLO's where the lane has none) */
 int eng_deg_at(int bar);                 /* the DEG in force at BAR: 0 (I) to 6 */
 int eng_punch(void);                     /* the punch playing, 0-8: the hand's if held, else the tape's */

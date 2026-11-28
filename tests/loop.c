@@ -2,6 +2,8 @@
  * MIDI-only tracks. On the core alone. Run by tests/run_tests.sh.
  *
  *   empty_tape   a tape with only lane entries has a length, plays and comes round, saves and loads, and overdubs
+ *   chord_field  the lane's CHORD (a pad, REST, none): set, inherited, saved, loaded, refused when full; the degree
+ *                a chord gives its bar, which KEY-on tracks follow, a DEG on the bar winning
  */
 #include <stdio.h>
 #include <string.h>
@@ -90,6 +92,36 @@ static void fresh(void)
 static void lane(int bar, int field, int value) { eng_post_lane(bar, field, value); go(10); }
 #define NONE 31
 
+/* ---- a tape's blob, built ---- */
+#define C_MAJ 0x90                               /* key_byte(0, 1) */
+static uint8_t bl[12 + 8 * 2048];
+static int nbl;
+static void b_ev(int tick, int d1, int kind, int d2, int key, int trk, int part)
+{
+    uint8_t *e = bl + 12 + 8 * nbl++;
+    memset(e, 0, 8);
+    e[0] = (uint8_t)tick; e[1] = (uint8_t)(tick >> 8); e[2] = (uint8_t)d1; e[3] = (uint8_t)kind;
+    e[4] = (uint8_t)trk; e[5] = (uint8_t)part; e[6] = (uint8_t)d2; e[7] = (uint8_t)key;
+}
+static int b_load(void)                          /* the events in bl, in tick order, as a 4-bar 4/4 tape */
+{
+    memset(bl, 0, 12);
+    bl[0] = 0x41; bl[1] = 0x32; bl[2] = 0x32; bl[3] = 0x54;   /* "A22T" */
+    bl[4] = 1; bl[5] = 1;
+    bl[6] = (uint8_t)nbl; bl[7] = (uint8_t)(nbl >> 8);
+    bl[8] = 0x00; bl[9] = 0x06;                  /* 1536 ticks */
+    return h1_loop_load(bl, 12u + 8u * (uint32_t)nbl);
+}
+static int note_ev(int on, int *d1)              /* the saved tape's first note-on (or off): its note */
+{
+    uint32_t size = 0, i;
+    const uint8_t *b = (const uint8_t *)h1_loop(&size);
+    for (i = 0; 12u + 8u * (i + 1u) <= size; i++)
+        if ((b[12 + 8 * i + 3] & 7) == (on ? 1 : 0)) { *d1 = b[12 + 8 * i + 2]; return 1; }
+    return 0;
+}
+#define TAIL 15360
+
 static void empty_tape(void)
 {
     static uint8_t copy[256];
@@ -127,9 +159,82 @@ static void empty_tape(void)
     CHECK((p[6] | p[7] << 8) == 3 && eng_lane_get(2, 0) == 5, "a take overdubs it: the note and the entry");
 }
 
+static void chord_field(void)
+{
+    static uint8_t copy[256];
+    const uint8_t *p;
+    uint32_t n, m;
+    int f = 0, d1 = -1;
+    fresh();
+    lane(1, 3, 2);
+    CHECK(eng_lane_get(1, 3) == 2 && eng_lane_get(1, 0) == -1 && eng_lane_get(0, 3) == -1, "bar 2: CHORD PAD 3, no ROOT");
+    CHECK(eng_chord_at(3, &f) == 2 && f == 1, "bar 4 plays it, from bar 2");
+    CHECK(eng_chord_at(0, &f) == -1 && f == -1, "bar 1: none");
+    lane(1, 3, 8); CHECK(eng_lane_get(1, 3) == 8 && eng_chord_at(2, &f) == 8, "REST");
+    lane(1, 3, NONE);
+    h1_loop(&n); CHECK(n == 12 && eng_chord_at(3, &f) == -1, "none: the entry goes");
+    lane(2, 3, 5);
+    p = (const uint8_t *)h1_loop(&n); memcpy(copy, p, n);
+    fresh(); CHECK(h1_loop_load(copy, n) == 0 && eng_lane_get(2, 3) == 5, "a CHORD-only entry is saved and loads");
+    p = (const uint8_t *)h1_loop(&m); CHECK(m == n && !memcmp(p, copy, n), "saved again: the same bytes");
+
+    fresh(); nbl = 0;                            /* a lane entry with a CHORD past REST: none, the entry kept */
+    b_ev(TAIL + 384, 5, 4, 15 | 7 << 4, 0, 0, 10);
+    CHECK(b_load() == 0 && eng_lane_get(1, 0) == 5 && eng_lane_get(1, 3) == -1, "part 10: CHORD none, ROOT kept");
+    fresh(); nbl = 0;                            /* saved before this sprint: part 0 */
+    b_ev(TAIL + 384, 5, 4, 15 | 7 << 4, 0, 0, 0);
+    CHECK(b_load() == 0 && eng_lane_get(1, 3) == -1, "an older tape: no CHORD");
+    p = (const uint8_t *)h1_loop(&n);
+    CHECK(n == 20 && p[12 + 2] == 5 && p[12 + 5] == 0 && p[12 + 6] == bl[12 + 6], "saved again as it was: ROOT F, part 0");
+
+    /* degrees: POP 1 is C G AMIN F DMIN EMIN FADD9 GSUS4, in C major */
+    fresh();
+    lane(1, 3, 3); CHECK(eng_deg_at(1) == 3 && eng_deg_at(2) == 3 && eng_deg_at(0) == 0, "PAD 4 (F): DEG IV, held on");
+    lane(1, 2, 4); CHECK(eng_deg_at(1) == 4, "a DEG on the same bar wins");
+    lane(1, 2, NONE);
+    st.rsv[1] = 1; lane(1, 3, 7); CHECK(eng_deg_at(1) == 0, "POP 2's A#: off the scale, the degree as before");
+    lane(1, 3, 8); CHECK(eng_deg_at(1) == 0, "REST: as before");
+    st.rsv[1] = 0; lane(1, 3, 1); CHECK(eng_deg_at(1) == 4, "POP 1 PAD 2 (G): V");
+    st.rsv[1] = 1; go(30); CHECK(eng_deg_at(1) == 2, "SET to POP 2 (E MIN7 there): III, with no lane change");
+    st.pad[1].off = 9; st.pad[1].type = 1; st.pad[1].inv = 0; st.pad[1].n = 3;
+    st.pad[1].iv[0] = 0; st.pad[1].iv[1] = 3; st.pad[1].iv[2] = 7; st.pad_mask = 2; go(30);
+    CHECK(eng_deg_at(1) == 5, "the pad edited to A MIN: VI");
+    st.keys[1] = 0; go(30); CHECK(eng_deg_at(1) == 0, "CHROM: no degree from a chord");
+
+    fresh();                                     /* a KEY-on track follows a chord bar */
+    nbl = 0;
+    b_ev(384, 60, 1, 100, C_MAJ, 2, PART(0, 0)); b_ev(600, 60, 0, 0, C_MAJ, 2, PART(0, 0));
+    CHECK(b_load() == 0, "a C4 on T3, bar 2");
+    st.trk[2].rsv = 1;                           /* KEY on */
+    lane(1, 3, 3);
+    tap(H1_BTN_PLAY); go(1500); tap(H1_BTN_PLAY);
+    CHECK(mo_n(0x92, 65) == 1 && mo_n(0x92, 60) == 0, "over bar 2's PAD 4 it plays F4");
+    lane(1, 2, 4); nmo = 0;
+    tap(H1_BTN_PLAY); go(1500); tap(H1_BTN_PLAY);
+    CHECK(mo_n(0x92, 67) == 1, "with DEG V on that bar too: G4");
+    fresh();                                     /* recorded over a chord bar: stored down, played back as played */
+    st.trk[0].rsv = 1;
+    lane(0, 3, 3);
+    tap(H1_BTN_REC); h1_key(12, 1); go(200); h1_key(12, 0); go(60); tap(H1_BTN_REC);
+    CHECK(note_ev(1, &d1) && d1 == 60, "F played over PAD 4 (IV) is stored as C");
+    nmo = 0; tap(H1_BTN_PLAY); go(1000); tap(H1_BTN_PLAY);
+    CHECK(mo_n(0x90, 65) == 1, "and plays back as F");
+
+    fresh();                                     /* the lane full */
+    nbl = 0;
+    for (n = 0; n < 1024; n++) { b_ev((int)n, 40 + (int)(n % 40), 1, 100, C_MAJ, 0, PART(0, 0)); }
+    for (n = 0; n < 1024; n++) { b_ev(1100 + (int)(n % 400), 40 + (int)(n % 40), 0, 0, C_MAJ, 0, PART(0, 0)); }
+    CHECK(b_load() == 0, "a full tape loads");
+    m = eng_loop_full();
+    lane(1, 3, 0);
+    p = (const uint8_t *)h1_loop(&n);
+    CHECK(eng_lane_get(1, 3) == -1 && eng_loop_full() == m + 1 && (p[6] | p[7] << 8) == 2048, "full: CHORD refused, nothing lost");
+}
+
 int main(void)
 {
     empty_tape();
+    chord_field();
     printf("loop: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
