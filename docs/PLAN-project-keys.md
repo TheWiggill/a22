@@ -21,7 +21,7 @@ the project format.
 
 ## Owner decisions
 
-The recommendations are marked. Each has a default the steps assume.
+Decided 2026-12-02: the owner took all four as recommended.
 
 1. **Who gets asked before a save over a project.** Saving back to the project you loaded or last saved (the one
    you're working in) is the common case, and a question every time would get in the way. **Recommended:** ask
