@@ -381,6 +381,10 @@ static void hold_mid(void)                        /* HOLD switched on while some
     CHECK(matched(), "HOLD off straight after ends the pad");
     fresh(); down(14); hold_toggle(); up(14); CHECK(gated() == 1, "a key is held too");
     hold_toggle(); go(300); CHECK(matched(), "and ends with HOLD off");
+    fresh(); hold_toggle(); down(14); hold_toggle(); go(100); hold_toggle(); up(14);   /* (HOLD off and on under it) */
+    CHECK(matched(), "HOLD off and on under a key: it ended, and its release latches nothing");
+    key(16, 60); hold_toggle(); go(300);
+    CHECK(matched(), "the next key and HOLD off send no stray off");
     fresh(); h1_midi(0x90, 60, 100); go(100); hold_toggle(); h1_midi(0x80, 60, 0); go(100); hold_toggle(); go(300);
     CHECK(gated() == 0, "a note over MIDI the same");
     fresh(); h1_midi(0x90, 60, 100); go(100); hold_toggle(); h1_midi(0xB0, 123, 0); go(300);

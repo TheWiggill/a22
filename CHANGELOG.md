@@ -3,7 +3,27 @@
 A22's own history starts here. It is derived from h1 as of its 0.3.0; h1's history is in
 [jakehandy/h1's CHANGELOG](https://github.com/jakehandy/h1/blob/main/CHANGELOG.md).
 
-## Unreleased
+## 0.8.0
+
+Identity `FM-1_4122000800`. Released 2026-12-02. Chord pads and a chord loop for the DAW, four projects kept on the
+FM-1 and as files over USB, USB audio stems, and PUNCH's sweeps over a beat. Run on one FM-1 (CI's test package of the
+same code), no crash recorded:
+- the image is 563,112 B of the 581,564 B slot; SRAM keeps 8,856 B free (664 B past the 8 KB spare);
+- eight-note chords on all 112 algorithms under PLATE (MIX 38): 50.0% of the audio time on average, peak 74% (PERC
+  GAMELAN), 43 frames a second on average, the fewest 21 (STACK CHOIR);
+- the eight pads of BALLAD 3 each play their chord with every note ended; two held take 44% of the audio time (the
+  effect asleep, MIX 0, as in what follows);
+- the chord loop, four bars written with EDIT + a pad key, plays each chord on T1's MIDI channel and its root an
+  octave down on T2's: 45% of the audio time (peak 60%) at BLOCK, peaks of 63-64% at PULSE, UP and OFFBEAT, no late
+  audio; stopping the tape ends every note it started; with the review's fixes (their own test package), T1 muted
+  under a held chord ends its four notes and the bass plays on, unmuted strikes it again, and T1 sent to MIDI under
+  it keeps the MIDI notes while its voices stop (42% of the audio time to 23%);
+- the projects: the working tape saved to P3, the tape cleared, P3 loaded back (LOAD P3? AGAIN first), and the tape
+  played the same notes on each track; P3 deleted over USB, the other projects unchanged to the byte.
+
+Settings and the tape saved by 0.1.0 to 0.7.2 load as before. The saved state is version 6 now: firmware
+older than 0.8.0 starts with its defaults instead of reading it (below). Not yet recorded in a DAW: the stems and the
+chord loop's MIDI.
 
 **Chord pads**
 - **Hold ARP** opens CHORDS, a page of its own; GLO's CHORD subpage moved there, and EDIT + GLO works as before.
@@ -17,7 +37,7 @@ A22's own history starts here. It is derived from h1 as of its 0.3.0; h1's histo
   older firmware read PADS as OFF and SMOOTH as CLOSE.
 - Fixed: HOLD switched on while a key or a MIDI note was held left it sounding after HOLD was off again. HOLD now
   keeps it, and MIDI's all notes off ends a MIDI one.
-- `tests/pads.c` and `tests/pads.txt`. Not yet timed on an FM-1.
+- `tests/pads.c` and `tests/pads.txt`. Timed on the FM-1 (above).
 
 **CYCLE: KEYS out, for flash**
 - CYCLE's KEYS bank (piano and electric piano as single cycles, which keep neither a piano's attack nor its decay;
@@ -41,14 +61,15 @@ A22's own history starts here. It is derived from h1 as of its 0.3.0; h1's histo
 - While the tape plays, the chord in force plays on the **CHORDS** track (T1) and its root an octave down on the
   **BASS** track (T2), each on its track's MIDI channel; CHORD PLAY's K3 and K4 choose OFF or T1 to T4. It is never
   recorded, and every note it starts ends, whatever stops or moves the tape. A drum engine on either sends MIDI only.
-  TAPE LANE marks a chord bar with its pad (P3), the deck's header names the chord sounding, and a chord in the scale
+  Muting a track under a chord ends its notes there, MIDI too, and unmuting plays them again; MIX OUT turned under it
+  starts or ends the voices only. TAPE LANE marks a chord bar with its pad (P3), the deck's header names the chord sounding, and a chord in the scale
   gives its bar the degree KEY tracks follow, unless the bar has a DEG.
 - **MIX OUT** (MIX's sixth subpage): a track can send MIDI and stay silent, for the keys, the arpeggiator, STEP, the
   tape and the loop; it takes no voices. HOME's top bar says MIDI in gold on such a track, and a key played on it with
   no computer listening says `MIDI ONLY: NO USB`.
 - The chords are kept in the tape's lane entries, in a byte older firmware zeroes: it loads the tape without them. The
-  tracks and MIX OUT are kept in the saved state's spare bytes. `tests/loop.c` and `tests/loop.txt`. Not yet timed on an
-  FM-1 or recorded in a DAW.
+  tracks and MIX OUT are kept in the saved state's spare bytes. `tests/loop.c` and `tests/loop.txt`. Timed on the FM-1
+  (above); not yet recorded in a DAW.
 
 **Chord feel**
 - CHORDS' fourth subpage, **FEEL**. **STYLE** plays the loop's chord and bass held for the bar (BLOCK, as before),
@@ -57,7 +78,7 @@ A22's own history starts here. It is derived from h1 as of its 0.3.0; h1's histo
   to 30 softer, note by note; chord memory and single keys stay as played. **SUGGEST** outlines in gold up to three
   pads that follow the pad in hand well, one a root, a fifth down first, and blinks their keys.
 - Saved in the settings' spare bytes: no new version, and older firmware ignores them. At STYLE BLOCK and HUMAN 0 the
-  loop sends what it did, to the byte. `tests/feel.c` and `tests/feel.txt`. Not yet timed on an FM-1 or recorded in a DAW.
+  loop sends what it did, to the byte. `tests/feel.c` and `tests/feel.txt`. Timed on the FM-1 (above); not yet recorded in a DAW.
 
 **USB audio stems**
 - The USB audio input has ten channels: the mix on 1 and 2 as before (the same to the bit), and T1 to T4 on 3-4, 5-6,

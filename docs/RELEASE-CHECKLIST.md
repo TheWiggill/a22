@@ -11,10 +11,10 @@ screen reader's channel, CC 119's PERF line and the crash history); what needs e
 ## Done so far
 
 Every release from 0.1.0 (2026-11-21) to 0.7.2 (2026-11-27) was installed on the same one FM-1, first as CI's test
-package and then as the released file; each CHANGELOG section says what was measured on it. That unit's flash chip
-is unknown (A22 doesn't report it); its flash suspends an erase (0.7.2's PERF read HELD 0). Still open: section 5 (a
-unit with the other flash chip), section 6, leaving A22 for another custom firmware (section 3), and the items that
-need ears or hands.
+package and then as the released file, and 0.8.0 (2026-12-02) as its test package; each CHANGELOG section says what was
+measured on it. That unit's flash chip is unknown (A22 doesn't report it); its flash suspends an erase (0.7.2's PERF
+read HELD 0). Still open: section 5 (a unit with the other flash chip), section 6, leaving A22 for another custom
+firmware (section 3), and the items that need ears or hands.
 
 ## 0. Before touching an FM-1
 
