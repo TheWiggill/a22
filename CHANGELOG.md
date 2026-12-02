@@ -8,14 +8,16 @@ A22's own history starts here. It is derived from h1 as of its 0.3.0; h1's histo
 Identity `FM-1_4122000800`. Released 2026-12-02. Chord pads and a chord loop for the DAW, four projects kept on the
 FM-1 and as files over USB, USB audio stems, and PUNCH's sweeps over a beat. Run on one FM-1 (CI's test package of the
 same code), no crash recorded:
-- the image is 562,468 B of the 581,564 B slot; SRAM keeps 8,872 B free (680 B past the 8 KB spare);
+- the image is 563,112 B of the 581,564 B slot; SRAM keeps 8,856 B free (664 B past the 8 KB spare);
 - eight-note chords on all 112 algorithms under PLATE (MIX 38): 50.0% of the audio time on average, peak 74% (PERC
   GAMELAN), 43 frames a second on average, the fewest 21 (STACK CHOIR);
 - the eight pads of BALLAD 3 each play their chord with every note ended; two held take 44% of the audio time (the
   effect asleep, MIX 0, as in what follows);
 - the chord loop, four bars written with EDIT + a pad key, plays each chord on T1's MIDI channel and its root an
   octave down on T2's: 45% of the audio time (peak 60%) at BLOCK, peaks of 63-64% at PULSE, UP and OFFBEAT, no late
-  audio; stopping the tape ends every note it started;
+  audio; stopping the tape ends every note it started; with the review's fixes (their own test package), T1 muted
+  under a held chord ends its four notes and the bass plays on, unmuted strikes it again, and T1 sent to MIDI under
+  it keeps the MIDI notes while its voices stop (42% of the audio time to 23%);
 - the projects: the working tape saved to P3, the tape cleared, P3 loaded back (LOAD P3? AGAIN first), and the tape
   played the same notes on each track; P3 deleted over USB, the other projects unchanged to the byte.
 
