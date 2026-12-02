@@ -1294,7 +1294,12 @@ void app_frame(void)
     uint32_t t0, t1, t2;
     input();
     usb_news();
-    h1_midi_listening(plat_midi_out_room(TO_USB) > 0);   /* (MIX OUT's MIDI ONLY: NO USB) */
+    {   /* MIX OUT's MIDI ONLY: NO USB. No room is no computer, or a full ring for a moment (a dense passage): nobody
+         * listens only once there has been none for 30 frames running */
+        static uint32_t none;
+        none = plat_midi_out_room(TO_USB) ? 0u : none < 30u ? none + 1u : none;
+        h1_midi_listening(none < 30u);
+    }
     h1_master((int)(plat_master() * 1000u / 4096u));        /* shown while it turns; the gain is app_render's */
     t0 = plat_ticks24();
     proj_panel();

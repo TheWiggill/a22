@@ -1842,6 +1842,8 @@ static void free_tick(f32 dticks)
 /* ---- live note handling + hold latch -------------------------------------------------- */
 static uint32_t latched[4], latched_midi[4];
 static uint32_t midi_down[4];                    /* notes held down over MIDI in now (EV_MIDI_OFF) */
+static uint32_t free_down[4];                    /* notes that went down with HOLD off and are still down: HOLD
+                                                  * switched on under one latches it as it is let go */
 static int phys_down;
 
 static void eff_note(int note, int on, int vel, int from_midi)
@@ -2140,7 +2142,7 @@ static void chord_clear(void)                                /* (the voices are 
  * notes in the bar's key, voiced as VOICING says (a mono engine: its root), and the root an octave below on BASS. Its
  * voices are seq 2, so no tape or live off ends them, and nothing of it is recorded. Its notes are kept (loop_nt,
  * loop_tk), each with the block it goes out in and its velocity (loop_due, loop_vl), and its offs are those that went
- * out (loop_sent), whatever the pads, the set or the key are by then: a note whose off comes first never sounds. A muted track starts nothing; a
+ * out (loop_sent), whatever the pads, the set or the key are by then: a note whose off comes first never sounds. A muted track's notes wait; a
  * drum engine sends MIDI and starts no voice. */
 #define LOOP_NN (CHORD_MAX + 1)
 static uint8_t loop_nt[LOOP_NN], loop_tk[LOOP_NN], loop_vl[LOOP_NN], loop_sent;   /* loop_sent: bit i went out */
@@ -2194,14 +2196,14 @@ static SMALL void loop_send(int i)
 static SMALL int loop_add(int t, int note, uint32_t due, int vel)   /* on the schedule, out now if due now: 1 */
 {
     int i;
-    if (track_muted(t) || note < 0 || note > 127 || loop_nn >= LOOP_NN) return 0;
+    if (note < 0 || note > 127 || loop_nn >= LOOP_NN) return 0;   /* (a muted track's wait: loop_tick) */
     for (i = 0; i < loop_nn; i++)
         if (loop_tk[i] == t && loop_nt[i] == note) return 0; /* (both on one track: a pitch once) */
     loop_tk[loop_nn] = (uint8_t)t;
     loop_nt[loop_nn] = (uint8_t)note;
     loop_vl[loop_nn] = (uint8_t)vel;
     loop_due[loop_nn] = due;
-    if (due == blkno) loop_send(loop_nn);
+    if (due == blkno && !track_muted(t)) loop_send(loop_nn);
     loop_nn++;
     return 1;
 }
@@ -2243,14 +2245,17 @@ static SMALL void loop_strike(int pad, int bar, int ct, int bt, uint32_t six)
 /* STYLE (spare[3]): BLOCK holds the chord the bar; PULSE and OFFBEAT add the eighth heard (REV counts from the bar's
  * end) to what is compared, so each eighth ends it and strikes it again, OFFBEAT only on the eighths that start no beat
  * (eng_beat), the chord named through the silent ones; UP rolls it up a sixteenth at TEMPO a note (DTICKS: this
- * block's clock ticks). A note due on a track muted since is dropped (loop_vl 0), never sent. */
+ * block's clock ticks). A note on a muted track waits: muted under it, a note that went out ends, and goes out again
+ * when the track is unmuted (the chord in force heard again). MIX OUT turned under it starts or ends the voices only. */
+static uint32_t loop_out;                        /* MIX OUT's MIDI bits as the loop last saw them */
 static void loop_tick(f32 dticks)
 {
     int s = loop_state, style = st.spare[3] & 3, bar, from, c, ct, bt, e = -1, i;
-    uint32_t six = 0;
+    uint32_t six = 0, out = st.spare[0] & 15u;
     int32_t sig;
     if (st.seq[0] != SEQ_TAPE || (s != LOOP_PLAY && s != LOOP_DUB && s != LOOP_REC)) {
         if (loop_sig >= 0) loop_release();
+        loop_out = out;
         return;
     }
     bar = lane_bar(loop_pos);
@@ -2265,16 +2270,27 @@ static void loop_tick(f32 dticks)
     if (sig != loop_sig) {
         loop_offs();
         loop_sig = sig;
+        loop_out = out;                          /* (what it strikes now is as MIX OUT is now) */
         if (c >= 0 && c < 8) {                   /* (8: REST) */
             if (style == 3 && eng_beat(e)) loop_show = loop_name(c, bar);
             else loop_strike(c, bar, ct, bt, six);
         }
     }
-    for (i = 0; i < loop_nn; i++)
-        if (!(loop_sent >> i & 1u) && loop_vl[i] && (int32_t)(blkno - loop_due[i]) >= 0) {
-            if (track_muted(loop_tk[i])) loop_vl[i] = 0;
-            else loop_send(i);
-        }
+    for (i = 0; i < loop_nn; i++) {
+        int t = loop_tk[i], m = track_muted(t), inst = PART_INST(loop_part(t));
+        if (loop_sent >> i & 1u) {
+            if (m) {                             /* muted under it: its notes end there, to go out again unmuted */
+                voice_off_ex(loop_nt[i], t, 2);
+                mout_trk(t, 0, loop_nt[i], 0);
+                loop_sent &= (uint8_t)~(1u << i);
+            } else if ((out ^ loop_out) >> t & 1u && inst != INST_KIT && inst != INST_SKINS) {
+                if (out >> t & 1u) voice_off_ex(loop_nt[i], t, 2);   /* (MIX OUT turned under it: the voice */
+                else voice_on_ex(loop_nt[i], loop_part(t), t, 2, loop_vl[i]);   /* goes or comes, MIDI goes on) */
+            }
+        } else if (!m && (int32_t)(blkno - loop_due[i]) >= 0)
+            loop_send(i);
+    }
+    loop_out = out;
 }
 
 static uint8_t latched_pads;                     /* HOLD's pads: bit p, pad p */
@@ -2337,6 +2353,8 @@ static void handle(uint32_t e)
     switch (type) {
     case EV_NOTE_ON:
         if (from_midi) midi_down[a >> 5] |= 1u << (a & 31);
+        if (st.keys[3]) free_down[a >> 5] &= ~(1u << (a & 31));
+        else free_down[a >> 5] |= 1u << (a & 31);
         if (st.keys[3]) {
             if (phys_down == 0) unlatch();
             latched[a >> 5] |= 1u << (a & 31);
@@ -2347,12 +2365,14 @@ static void handle(uint32_t e)
         chord_key(a, 1, vel, from_midi);
         break;
     case EV_NOTE_OFF: {
-        uint32_t bit = 1u << (a & 31);
-        int held = !from_midi || (midi_down[a >> 5] & bit);
+        uint32_t bit = 1u << (a & 31), went_free = free_down[a >> 5] & bit;
+        free_down[a >> 5] &= ~bit;
         if (from_midi) midi_down[a >> 5] &= ~bit;
         if (phys_down > 0) phys_down--;
         if (!st.keys[3]) chord_key(a, 0, 0, from_midi);
-        else if (held && !(latched[a >> 5] & bit)) {  /* (HOLD came on while it was down: HOLD keeps it) */
+        else if (went_free && !(latched[a >> 5] & bit)) {   /* (HOLD came on while it was down: HOLD keeps it; one
+                                                         * that went down with HOLD on and was let go by HOLD off
+                                                         * no longer sounds, and is not latched) */
             latched[a >> 5] |= bit;
             if (from_midi) latched_midi[a >> 5] |= bit;
         }
@@ -2393,6 +2413,7 @@ static void handle(uint32_t e)
             uint32_t bit = 1u << (n & 31);
             if (midi_down[n >> 5] & bit) {
                 midi_down[n >> 5] &= ~bit;
+                free_down[n >> 5] &= ~bit;
                 if (phys_down > 0) phys_down--;
                 if (!(latched[n >> 5] & bit)) chord_key(n, 0, 0, 1);    /* (latched ones end below) */
             }
@@ -2409,6 +2430,7 @@ static void handle(uint32_t e)
         break;
     case EV_PANIC:
         midi_down[0] = midi_down[1] = midi_down[2] = midi_down[3] = 0;
+        free_down[0] = free_down[1] = free_down[2] = free_down[3] = 0;
         unlatch();
         arp_release();
         shake_clear();
@@ -3237,7 +3259,7 @@ SMALL void eng_init(uint32_t sample_rate)
     tp_last = -1.0f;
     loop_pos = 0.0f;
     loop_len = (f32)(tape_bars() * seq_bar_ticks());
-    for (i = 0; i < 4; i++) latched[i] = latched_midi[i] = midi_down[i] = 0;
+    for (i = 0; i < 4; i++) latched[i] = latched_midi[i] = midi_down[i] = free_down[i] = 0;
     latched_pads = 0;
     chord_clear();
     phys_down = nheld = arp_ncur = 0;

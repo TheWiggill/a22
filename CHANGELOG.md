@@ -59,7 +59,8 @@ chord loop's MIDI.
 - While the tape plays, the chord in force plays on the **CHORDS** track (T1) and its root an octave down on the
   **BASS** track (T2), each on its track's MIDI channel; CHORD PLAY's K3 and K4 choose OFF or T1 to T4. It is never
   recorded, and every note it starts ends, whatever stops or moves the tape. A drum engine on either sends MIDI only.
-  TAPE LANE marks a chord bar with its pad (P3), the deck's header names the chord sounding, and a chord in the scale
+  Muting a track under a chord ends its notes there, MIDI too, and unmuting plays them again; MIX OUT turned under it
+  starts or ends the voices only. TAPE LANE marks a chord bar with its pad (P3), the deck's header names the chord sounding, and a chord in the scale
   gives its bar the degree KEY tracks follow, unless the bar has a DEG.
 - **MIX OUT** (MIX's sixth subpage): a track can send MIDI and stay silent, for the keys, the arpeggiator, STEP, the
   tape and the loop; it takes no voices. HOME's top bar says MIDI in gold on such a track, and a key played on it with

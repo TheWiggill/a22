@@ -260,6 +260,20 @@ static void loop_plays(void)
     tap(H1_BTN_PLAY); go(1500);
     CHECK(ons_of(1, got) == 0 && voices_on(0, -1) == 0 && ons_of(2, got) == 2, "T1 muted: no chord, the bass plays on");
     tap(H1_BTN_PLAY);
+    fresh();                                     /* a chord held over bars 1-4, T1 muted and unmuted under it */
+    lane(0, 3, 0);
+    nmo = 0;
+    tap(H1_BTN_PLAY); go(500);
+    st.trk[0].mute = 1; go(300);
+    CHECK(open_n(1) == 0 && voices_on(0, -1) == 0 && open_n(2) == 1, "T1 muted mid-chord: its notes end, the bass holds");
+    st.trk[0].mute = 0; go(300);
+    CHECK(open_n(1) == 3 && voices_on(0, -1) == 3 && ons_of(1, got) == 6, "unmuted mid-chord: the chord strikes again");
+    st.spare[0] = 1; go(300);
+    CHECK(open_n(1) == 3 && voices_on(0, -1) == 0, "T1 to MIDI mid-chord: its voices end, the MIDI notes go on");
+    st.spare[0] = 0; go(300);
+    CHECK(voices_on(0, -1) == 3, "back to SOUND mid-chord: its voices again");
+    tap(H1_BTN_PLAY);
+    CHECK(exact() && gated() == 0, "and every on has its off");
     chords4(); st.trk[1].inst = INST_KIT; st.trk[1].algo = 0;
     tap(H1_BTN_PLAY); go(500);
     CHECK(mo_n(0x91, 36) == 1 && voices_on(1, -1) == 0 && voices_on(0, -1) == 3, "T2 on KIT: the bass over MIDI, no voice");
