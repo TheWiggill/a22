@@ -13,10 +13,13 @@
 #   keymap     the key mapping (core/keymap.c): a note in one key played in another, by scale steps, clamped
 #   mixer      each track's volume: the knob, saved, heard (squared), muted, no click
 #   looper     the tape's room (2048 events, TAPE FULL), 1 to 32 bars, a shortened tape kept through a load
-#   chords     chord memory: its modes and voicings, release, strum, EDIT + GLO capture, the CHORD page
-#   state      saved state version 5: 0.4.0's version 4 (tests/state_v4.bin) loads with every table kept,
-#              version 5 to the byte, wrong ones refused, engines and effects past what a state had come up new
-#              (and a project's state: taken whole but TUNE and BRIGHT)
+#   chords     chord memory: its modes and voicings, release, strum, EDIT + GLO capture, the CHORDS page
+#   pads       chord pads: the 24 sets in every root; every note-off matched whatever changes under a held pad,
+#              HOLD, HUSH, the tape, STEP and RIFF, SMOOTH, the saved state, the CHORDS page and key lights
+#   state      saved state version 6: 0.4.0's version 4 (tests/state_v4.bin) loads with every table kept,
+#              version 5 (tests/state_v5.bin) to the byte, version 6 with edited pads, wrong ones and bad pads
+#              refused, engines and effects past what a state had come up new (and a project's state: taken
+#              whole but TUNE and BRIGHT)
 #   dice       EDIT + LFO rolls the knobs near the algorithm's home, EDIT + ENV swaps back; every algorithm
 #              rolled stays within 6 dB of how loud it is at home
 #   skins      SKINS' two kits: every drum on every algorithm sounds and ends, the hat chokes, ROOM spreads,
@@ -30,10 +33,13 @@
 #   tape       the tape's edges: SNAP keeps a note's length, mute, BARS turned down while playing, no REC in REV,
 #              CUT and clearing one track let go of the right notes, a take's first note on its first pass
 #   punch      PUNCH's eight effects on the mix (EV_PUNCH): BRAKE slows, the stutters repeat at 1/8, 1/16 and 1/32,
-#              LPF and HPF sweep over a bar, CRUSH, GATE chops each 1/16, no clicks, TRICK back after a punch
+#              LPF and HPF sweep over a beat, CRUSH, GATE chops each 1/16, no clicks, TRICK back after a punch
 #   lane       the key lane (EV_LANE): entries one a bar, inherited field by field, kept in the tape's tail through a
 #              save, CUT, PASTE and a track's clear, gone with CLEAR ALL; KEY-on tracks follow bar by bar (I-IV-V-vi),
 #              recording over a DEG stores the note down, the live keys and chord SCALE snap to it, STEP ignores it
+#   loop       the chord loop: the lane's CHORD field, played by the tape on the CHORDS and BASS tracks, every off
+#              matched whatever changes; MIDI-only tracks; the CHORD LOOP page
+#   feel       the chord loop's STYLE and HUMAN, pads' HUMAN, SUGGEST, the FEEL subpage
 #   stems      the USB audio input's stems: T1 to T4 each on its own pair, a muted one silent, the mix the same to
 #              the bit with them or without, nothing written while nobody records, and they add up to the mix
 #              (master bus flat), the limiter's gain on them too
@@ -79,6 +85,13 @@ python3 tests/projfiles.py "$out/a22_host"
 "$out/a22_host" tests/punch.txt "$out"
 # LANE: SEQ, SELECT twice is the LANE subpage (said), BAR 2, ROOT D, and a field turned past its first value is said NONE
 "$out/a22_host" tests/lane.txt "$out"
+# CHORD PADS: ARP held opens CHORDS (said), MODE PADS, the set, and a pad's three notes on USB with their off
+"$out/a22_host" tests/pads.txt "$out"
+# CHORD LOOP: EDIT + the chord keys writes four bars (said LOOP), PLAY sends Start, each bar's chord on channel 1 and
+# its bass on 2 with their offs, PLAY again Stop and the last offs
+"$out/a22_host" tests/loop.txt "$out"
+# CHORD FEEL: STYLE PULSE (said), the loop's chord and bass struck again within bar 1, Stop and their offs
+"$out/a22_host" tests/feel.txt "$out"
 # STEMS: the USB audio input's ten channels, a take on each track then a pass recorded at half MASTER, checked by
 # tools/a22_stems.py: T1 to T4 on 3-4 to 9-10 in turn, fitting the mix but for its master bus, T1 muted silent
 "$out/a22_host" tests/stems.txt "$out"
@@ -108,6 +121,8 @@ $CC -std=c99 $SAN core/*.c tests/looper.c -o build/a22looper -lm
 build/a22looper
 $CC -std=c99 $SAN core/*.c tests/chords.c -o build/a22chords -lm
 build/a22chords
+$CC -std=c99 $SAN core/*.c tests/pads.c -o build/a22pads -lm
+build/a22pads
 $CC -std=c99 $SAN core/*.c tests/state.c -o build/a22state -lm
 build/a22state
 $CC -std=c99 $SAN core/*.c tests/dice.c -o build/a22dice -lm
@@ -126,6 +141,10 @@ $CC -std=c99 $SAN core/*.c tests/punch.c -o build/a22punch -lm
 build/a22punch
 $CC -std=c99 $SAN core/*.c tests/lane.c -o build/a22lane -lm
 build/a22lane
+$CC -std=c99 $SAN core/*.c tests/loop.c -o build/a22loop -lm
+build/a22loop
+$CC -std=c99 $SAN core/*.c tests/feel.c -o build/a22feel -lm
+build/a22feel
 $CC -std=c99 $SAN core/*.c tests/overload.c -o build/a22overload -lm
 build/a22overload
 $CC -std=c99 $SAN core/*.c tests/stems.c -o build/a22stems -lm

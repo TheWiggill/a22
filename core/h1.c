@@ -53,9 +53,10 @@ static const uint8_t ALGO_K0[][NALGO][4] = {
     {{50, 0, 40, 10}, {50, 12, 0, 6}, {20, 0, 0, 8}, {36, 0, 60, 10},
      {50, 0, 0, 12}, {36, 6, 56, 8}, {50, 46, 52, 6}, {50, 0, 30, 10}},
     /* 12 CYCLE    (K1 WAVE, K2 SCAN, K3 SPREAD, K4 FILTER):
-     *   STRING, REED, KEYS, VOICE, STEP-STR, STEP-RD, STEP-KEY, STEP-VOX (the STEP- ones scan further) */
-    {{50, 20, 30, 72}, {44, 16, 24, 74}, {36, 28, 30, 78}, {50, 30, 36, 70},
-     {14, 64, 30, 72}, {14, 60, 24, 74}, {14, 64, 30, 78}, {14, 70, 36, 70}},
+     *   STRING, REED, STR+RD, VOICE, STEP-STR, STEP-RD, STEP-S+R, STEP-VOX (the STEP- ones scan further; the
+     *   blends' SPREAD half up, so the reed is heard) */
+    {{50, 20, 30, 72}, {44, 16, 24, 74}, {50, 20, 50, 72}, {50, 30, 36, 70},
+     {14, 64, 30, 72}, {14, 60, 24, 74}, {14, 64, 50, 72}, {14, 70, 36, 70}},
     /* 13 SKINS    (K1 TUNE, K2 DECAY, K3 TONE, K4 ROOM):
      *   STUDIO, LIVE, TIGHT, VINTAGE, ORCH, HALL, MARCH, SHELLAC (ROOM 0: the reflections off) */
     {{50, 50, 60, 0}, {50, 60, 56, 58}, {52, 34, 66, 0}, {46, 50, 42, 14},
@@ -74,7 +75,7 @@ void knobs_default(int inst, int algo)
                 KNOBS(inst, a)[k] = ALGO_K0[inst][a][k];
 }
 
-void knobs_home(int inst, int algo, uint8_t out[4])
+SMALL void knobs_home(int inst, int algo, uint8_t out[4])
 {
     int k;
     if (inst < 0 || inst >= NINST) inst = 0;
@@ -83,13 +84,13 @@ void knobs_home(int inst, int algo, uint8_t out[4])
         out[k] = ALGO_K0[inst][algo][k];
 }
 
-static void inst_default(int i)
+static SMALL void inst_default(int i)
 {
     st.ip[i] = insts[i]->def;
     knobs_default(i, -1);
 }
 
-static void track_default(int t)
+static SMALL void track_default(int t)
 {
     /* Default 4-Track band setup:
      *   T1 (Blue):   FM-4 (KEYS)
@@ -119,7 +120,7 @@ static void track_default(int t)
     }
 }
 
-static void defaults(void)
+static SMALL void defaults(void)
 {
     int i, f, k;
     uint8_t *p = (uint8_t *)&st;
@@ -187,7 +188,7 @@ uint32_t h1_voices_shed(void) { return eng_shed_count(); }
 void h1_stage_clock(uint32_t (*clock)(void)) { eng_stage_clock(clock); }
 uint32_t h1_stages(uint32_t out[H1_NSTG]) { return eng_stages(out); }
 
-const void *h1_state(uint32_t *size)
+SMALL const void *h1_state(uint32_t *size)
 {
     if (size)
         *size = (uint32_t)sizeof st;
@@ -219,9 +220,10 @@ typedef char a22_v4_size[sizeof(H1StateV4) == 2648u ? 1 : -1];   /* (what 0.1.0 
 typedef char a22_v4_head[offsetof(H1StateV4, fx_p) == offsetof(H1State, fx_p) &&
                          offsetof(H1StateV4, version) == offsetof(H1State, version) ? 1 : -1];
 typedef char a22_v4_mid[V4_SPAN(master, ip) == V5_SPAN(master, ip) ? 1 : -1];
-typedef char a22_v4_tail[sizeof(H1StateV4) - offsetof(H1StateV4, trk) == sizeof(H1State) - offsetof(H1State, trk) ? 1 : -1];
+typedef char a22_v4_tail[sizeof(H1StateV4) - offsetof(H1StateV4, trk) == H1_V5_SIZE - offsetof(H1State, trk) ? 1 : -1];
+typedef char a22_v5_head[offsetof(H1State, pad) == H1_V5_SIZE ? 1 : -1];   /* (version 6 appends to it) */
 
-static void bytes(void *to, const uint8_t *from, uint32_t n)
+static SMALL void bytes(void *to, const uint8_t *from, uint32_t n)
 {
     uint8_t *d = (uint8_t *)to;
     while (n--)
@@ -242,6 +244,11 @@ SMALL int h1_state_load(const void *blob, uint32_t size)
         return -1;
     if (b[offsetof(H1State, version)] == H1_VERSION && size == sizeof st) {
         bytes(&st, b, (uint32_t)sizeof st);
+    } else if (b[offsetof(H1State, version)] == 5u && size == H1_V5_SIZE) {
+        uint8_t *p = (uint8_t *)&st;
+        for (n = H1_V5_SIZE; n < (uint32_t)sizeof st; n++)     /* (no pad edited) */
+            p[n] = 0;
+        bytes(&st, b, H1_V5_SIZE);
     } else if (b[offsetof(H1State, version)] == 4u && size == sizeof(H1StateV4)) {
         uint8_t *p = (uint8_t *)&st;
         for (n = 0; n < (uint32_t)sizeof st; n++)
@@ -318,9 +325,9 @@ SMALL int h1_state_load(const void *blob, uint32_t size)
     if (st.riff_root > 127) st.riff_root = 60;
     for (i = 0; i < NRIFF; i++)
         if (st.riff[i] > 128) st.riff[i] = 0;
-    if (st.chord[0] > CHORD_SHAPE) st.chord[0] = CHORD_OFF;
+    if (st.chord[0] > CHORD_PADS) st.chord[0] = CHORD_OFF;
     if (st.chord[1] >= CHORD_NSHAPE) st.chord[1] = 0;
-    if (st.chord[2] > 3) st.chord[2] = 0;
+    if (st.chord[2] > VOICE_SMOOTH) st.chord[2] = 0;
     if (st.chord[3] > 100) st.chord[3] = 0;
     if (st.chord_n < 1 || st.chord_n > CHORD_MAX) st.chord_n = 1;
     st.chord_mem[0] = 0;
@@ -394,31 +401,50 @@ SMALL int h1_state_load(const void *blob, uint32_t size)
     st.nfx = NFX;
     /* rsv[0] is the step pattern's key: a valid key (the valid bit, a root of 0..11) or none */
     if (!(st.rsv[0] & 0x80u) || (st.rsv[0] & 15u) > 11u) st.rsv[0] = 0;
-    st.rsv[1] = 0;
+    if (st.rsv[1] >= NCHSET) st.rsv[1] = 0;      /* rsv[1] is the chord pads' set */
+    for (i = 0; i < 8; i++)                      /* an edited pad out of range is dropped: the set's plays */
+        if (st.pad_mask & (1u << i)) {
+            ChUser *u = &st.pad[i];
+            int ok = u->off < 12 && u->type <= CH_MEM && u->n >= 1 && u->n <= CHORD_MAX && u->inv < u->n;
+            for (j = 0; j < CHORD_MAX; j++)
+                ok &= u->iv[j] >= -48 && u->iv[j] <= 48;
+            if (!ok) {
+                uint8_t *p = (uint8_t *)u;
+                st.pad_mask &= (uint8_t)~(1u << i);
+                for (n = 0; n < (uint32_t)sizeof *u; n++)
+                    p[n] = 0;
+            }
+        }
+    st.spare[0] &= 15u;                          /* the chord loop's: MIDI only, a bit a track; CHORDS and BASS */
+    if (st.spare[1] > 4) st.spare[1] = 0;
+    if (st.spare[2] > 4) st.spare[2] = 0;
+    if (st.spare[3] > 3) st.spare[3] = 0;        /* STYLE, HUMAN, SUGGEST */
+    if (st.spare[4] > 100) st.spare[4] = 0;
+    st.spare[5] &= 1u;
     eng_init(0);
     ui_init();
     return 0;
 }
 
 int h1_instrument(void) { return st.inst; }
-const char *h1_instrument_name(int i) { return i >= 0 && i < NINST ? insts[i]->name : ""; }
+SMALL const char *h1_instrument_name(int i) { return i >= 0 && i < NINST ? insts[i]->name : ""; }
 int h1_algorithm(void) { return st.ip[st.inst].algo; }
 int h1_page(void) { return ui_page(); }
 int h1_layers(void) { return 1; }
-int h1_instrument_volume(int inst) { (void)inst; return st.trk[st.track].vol; }
+SMALL int h1_instrument_volume(int inst) { (void)inst; return st.trk[st.track].vol; }
 void h1_two_cores(int (*run)(void (*fn)(uint32_t), uint32_t arg), int (*wait)(void)) { eng_two_cores(run, wait); }
-int h1_instrument_count(void) { return NINST; }
-const char *h1_knob_name(int inst, int k) { return inst >= 0 && inst < NINST && k >= 0 && k < 4 ? insts[inst]->knob[k] : ""; }
-const char *h1_algo_name(int inst, int a) { return inst >= 0 && inst < NINST && a >= 0 && a < NALGO ? insts[inst]->algo[a] : ""; }
-uint32_t h1_voices_active(void) { return eng_voices(); }
+SMALL int h1_instrument_count(void) { return NINST; }
+SMALL const char *h1_knob_name(int inst, int k) { return inst >= 0 && inst < NINST && k >= 0 && k < 4 ? insts[inst]->knob[k] : ""; }
+SMALL const char *h1_algo_name(int inst, int a) { return inst >= 0 && inst < NINST && a >= 0 && a < NALGO ? insts[inst]->algo[a] : ""; }
+SMALL uint32_t h1_voices_active(void) { return eng_voices(); }
 
-void h1_ink(int inst, uint8_t rgb[3])
+SMALL void h1_ink(int inst, uint8_t rgb[3])
 {
     int i;
     for (i = 0; i < 3; i++)
         rgb[i] = inst >= 0 && inst < NINST ? insts[inst]->ink[i] : 255;
 }
-void h1_set_ink(int inst, uint8_t r, uint8_t g, uint8_t b) { (void)inst; (void)r; (void)g; (void)b; }
+SMALL void h1_set_ink(int inst, uint8_t r, uint8_t g, uint8_t b) { (void)inst; (void)r; (void)g; (void)b; }
 
 /* ---- 4-track tape persistence (h1_loop) ----------------------------------------------- */
 static uint32_t loop_saved_gen, loop_given_gen;
@@ -433,7 +459,7 @@ const void *h1_loop(uint32_t *size)
     return p;
 }
 
-int h1_loop_load(const void *blob, uint32_t size)
+SMALL int h1_loop_load(const void *blob, uint32_t size)
 {
     int r = eng_loop_load((const uint8_t *)blob, size);
     loop_saved_gen = eng_loop_gen();
@@ -441,12 +467,12 @@ int h1_loop_load(const void *blob, uint32_t size)
 }
 
 uint32_t h1_loop_gen(void) { return eng_loop_gen(); }
-int h1_loop_room(void) { return (NLEV - eng_loop_used()) / 2; }
+SMALL int h1_loop_room(void) { return (NLEV - eng_loop_used()) / 2; }
 int h1_loop_quiet(void) { return eng_loop_quiet(); }
 int h1_loop_taking(void) { return eng_loop_taking(); }
-void h1_silence(void) { eng_post(EV_PANIC, 0); }
+SMALL void h1_silence(void) { eng_post(EV_PANIC, 0); }
 
-int h1_project_load(const void *state, uint32_t state_size, const void *loop, uint32_t loop_size)
+SMALL int h1_project_load(const void *state, uint32_t state_size, const void *loop, uint32_t loop_size)
 {
     uint8_t tune = st.glo[2], bright = st.glo[3];   /* (the unit's and the room's, not the song's) */
     if (h1_state_load(state, state_size) != 0)
@@ -460,6 +486,6 @@ int h1_project_load(const void *state, uint32_t state_size, const void *loop, ui
 }
 int h1_quiet(void) { return eng_quiet(); }
 int h1_loop_dirty(void) { return eng_loop_gen() != loop_saved_gen && !eng_loop_taking(); }
-void h1_loop_saved(void) { loop_saved_gen = loop_given_gen; }
+SMALL void h1_loop_saved(void) { loop_saved_gen = loop_given_gen; }
 void h1_midi_out(void (*fn)(uint8_t status, uint8_t d1, uint8_t d2)) { eng_midi_fn = fn; }
-void h1_midi_resync(void) { eng_midi_resync(); }
+SMALL void h1_midi_resync(void) { eng_midi_resync(); }

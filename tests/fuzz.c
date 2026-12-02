@@ -9,6 +9,8 @@
  *
  *   1. state: saved states that pass the magic and version check but hold any bytes at all (version 5,
  *      and version 4, which is read a table at a time), handed over from an odd address, then played. Whatever a store gives back, h1 has to start.
+ *      Its loops carry lane entries with any CHORD, so the chord loop plays (on any CHORDS and BASS tracks, some MIDI
+ *      only, in any STYLE and HUMAN) while the panel is turned.
  *   2. panel: every key, button (taps and holds), encoder and MIDI byte in any order and at any
  *      pace, on every instrument and page, with the sound rendered and every frame drawn.
  *   2b. long notes: every algorithm of every instrument with the knobs at their ends and a chord held
@@ -158,7 +160,7 @@ static void frame(uint32_t ms, int with_sound)
         have_want = 0;
     }
     if (h1_instrument() < 0 || h1_instrument() >= h1_instrument_count() || h1_algorithm() < 0 || h1_algorithm() >= nalgos(h1_instrument()) ||
-        h1_page() < 0 || h1_page() > 7)
+        h1_page() < 0 || h1_page() >= NPAGE)
         die("out of range", h1_instrument(), h1_algorithm(), h1_page(), 0);
     (void)h1_key_leds();
     (void)h1_button_leds();
@@ -343,11 +345,35 @@ static void part_state(int rounds)
             static const uint8_t KB[] = {0, 0x80, 0x8C, 0xA5, 0xFF, 0x25, 0x71, 0xC3};
             odd[1 + offsetof(H1State, rsv)] = below(2) ? KB[below(8)] : (uint8_t)rnd();
             odd[1 + offsetof(H1State, rsv) + 1] = below(2) ? 0 : (uint8_t)rnd();
+            if (below(2)) {                                  /* a chord mode and a set that load, so pads play */
+                odd[1 + offsetof(H1State, chord)] = (uint8_t)below(CHORD_PADS + 1);
+                odd[1 + offsetof(H1State, rsv) + 1] = (uint8_t)below(NCHSET);
+            }
+            if (below(2)) {                                  /* edited pads: records that load, and any bytes */
+                ChUser u;
+                for (k = 0; k < 8; k++)
+                    if (below(2)) {
+                        ch_pad_default(below(NCHSET), k, &u);
+                        u.inv = (uint8_t)below(u.n);
+                        if (!below(3)) u.type = CH_MEM;
+                        memcpy(odd + 1 + offsetof(H1State, pad) + (size_t)k * sizeof u, &u, sizeof u);
+                    }
+                odd[1 + offsetof(H1State, pad_mask)] = (uint8_t)rnd();
+            }
             for (k = 0; k < NTRACK; k++)
                 odd[1 + offsetof(H1State, trk) + (size_t)k * sizeof(Track) + offsetof(Track, rsv)] =
                     below(2) ? (uint8_t)below(2) : (uint8_t)rnd();
+            for (k = 0; k < 6; k++) {                        /* the chord loop's: MIDI only, CHORDS, BASS, STYLE, HUMAN,
+                                                              * SUGGEST (clamped) */
+                static const uint8_t ROOM[6] = {16, 5, 5, 4, 101, 2};
+                odd[1 + offsetof(H1State, spare) + (size_t)k] = below(3) ? (uint8_t)below(ROOM[k]) : (uint8_t)rnd();
+            }
         }
-        if (n % 7 == 3 && n % 5 != 4) {                      /* a version 4 state (0.1.0 to 0.4.0: 2648 bytes), any
+        if (n % 11 == 6 && n % 5 != 4) {                     /* a version 5 state (0.5.0 to 0.8.0): its 2888 bytes */
+            odd[1 + 4] = 5;
+            if (h1_state_load(odd + 1, H1_V5_SIZE) != 0)
+                die("a version 5 state was refused", n, 0, 0, 0);
+        } else if (n % 7 == 3 && n % 5 != 4) {                      /* a version 4 state (0.1.0 to 0.4.0: 2648 bytes), any
                                                               * bytes: taken, a table at a time (core/h1.c) */
             odd[1 + 4] = 4;
             if (h1_state_load(odd + 1, 2648u) != 0)
@@ -399,6 +425,8 @@ static void part_state(int rounds)
                         lp[3 + 12u + j * 8u + 2u] = (uint8_t)(below(4) ? (below(6) ? below(12) : 127) : below(256));   /* d1: the ROOT */
                         lp[3 + 12u + j * 8u + 3u] = (uint8_t)(4u | (below(2) ? 0x10u : 0u) | (below(8) == 0 ? 0x80u : 0u));
                         lp[3 + 12u + j * 8u + 6u] = (uint8_t)(below(4) ? ((below(8) ? below(8) : 15) | (below(8) ? below(7) : 7) << 4) : below(256));   /* d2 */
+                        lp[3 + 12u + j * 8u + 5u] = (uint8_t)(below(4) ? below(10) : below(256));   /* part: the CHORD (1-8 a pad,
+                                                                                                    * 9 REST, 0 none), or junk */
                     }
             if (below(8) == 0)
                 lp[3 + (uint32_t)below((int)ln)] ^= (uint8_t)(1u << below(8));

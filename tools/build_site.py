@@ -124,9 +124,9 @@ ENGINES = [
      [("WAVE", "where in the bank, dark to bright"), ("SCAN", "how far a note moves up the bank as it dies"),
       ("SPREAD", "the right side detuned and further along"), ("FILTER", "a resonant low-pass")],
      [("STRING", "cello, violin and the string box"), ("REED", "clarinet, flute, alto sax and oboe"),
-      ("KEYS", "piano and electric piano"), ("VOICE", "the human voice"),
+      ("STR+RD", "STRING on the left, REED brought in on the right with SPREAD"), ("VOICE", "the human voice"),
       ("STEP-STR", "STRING, a whole wave at a time"), ("STEP-RD", "REED, a whole wave at a time"),
-      ("STEP-KEY", "KEYS, a whole wave at a time"), ("STEP-VOX", "VOICE, a whole wave at a time")]),
+      ("STEP-S+R", "STR+RD, a whole wave at a time"), ("STEP-VOX", "VOICE, a whole wave at a time")]),
     ("SKINS", (238, 241, 245), "skins", "Two recorded drum kits (Virtuosity Drums and VCSL, CC0): a drum on every key.",
      [("TUNE", "the kit's pitch, an octave either way"), ("DECAY", "shorter or longer than recorded"),
       ("TONE", "dark to bright"), ("ROOM", "the room's reflections")],
@@ -144,10 +144,12 @@ EFFECTS = [("PLATE", "plate reverb", "MIX, DECAY, DAMP, MOD"), ("DELAY", "tape p
 
 PAGES = [("FX", "FX", "the effect's four knobs"),
          ("MIX", "SEL", "volume, pan and FX send per track; the master's LOW, MID, HIGH and DRIVE; "
-                        "KEY: OFF or ON per track (DRUM on a drum track)"),
+                        "KEY: OFF or ON per track (DRUM on a drum track); OUT: SOUND or MIDI per track"),
          ("ENV", "ENV", "ATTACK, DECAY, SUSTAIN, RELEASE; the mod envelope's DEPTH, DECAY, VEL, PUNCH"),
          ("LFO", "LFO", "SHAPE, RATE, DEPTH, TO (pitch, a knob, level or pan)"),
-         ("GLOBAL", "GLO", "TEMPO, SWING, TUNE, BRIGHT; KEYS: ROOT, SCALE, GLIDE, HOLD; CHORD: MODE, TYPE, VOICING, STRUM"),
+         ("GLOBAL", "GLO", "TEMPO, SWING, TUNE, BRIGHT; KEYS: ROOT, SCALE, GLIDE, HOLD"),
+         ("CHORDS", "hold ARP", "PADS: MODE, SET, and the pad in hand's TYPE and INV (in SCALE and SHAPE: TYPE); "
+                                "LOOP: BAR, CHORD; PLAY: VOICING, STRUM, CHORDS, BASS; FEEL: STYLE, HUMAN, SUGGEST"),
          ("SEQ", "ARP", "MODE (OFF, RIFF, SHAKE, UP, DOWN, UP/DOWN, RANDOM, CHORD), RATE, RANGE, GATE. "
                          "In SHAKE: MODE, GRAV, SPIN, BOUNCE; MODE, CAGE"),
          ("TAPE", "SEQ", "TRACK, BARS (1 to 32), SPEED (0.5X, 1X, 2X, REV), TRICK; edit: IN BAR, OUT BAR, SNAP, PITCH; "
@@ -163,7 +165,7 @@ HOTKEYS = [("PRESETS", "The engine. With EDIT held: the track in hand, T1 to T4.
            ("EDIT", "Pins the knob strip. Writing steps or a riff: a rest."),
            ("EDIT + FX", "Effect on or bypassed."), ("EDIT + SEL", "Mute the track in hand."),
            ("EDIT + ARP", "Hold (latch) on and off."),
-           ("EDIT + GLO", "With keys held: store them as the chord. With none: chords off, or on again."),
+           ("EDIT + GLO", "With keys held (pad keys aside): store them as the chord, or in MODE PADS in the pad in hand. With one or none: chords off, or on again."),
            ("EDIT + LFO", "DICE: roll the four knobs of the algorithm in hand, near where that algorithm sits."),
            ("EDIT + ENV", "Back to the knobs before the last roll, and again to the roll."),
            ("EDIT + REC / PLAY", "Cut the track's notes to a clipboard / paste them at the current bar."),
@@ -172,7 +174,7 @@ HOTKEYS = [("PRESETS", "The engine. With EDIT held: the track in hand, T1 to T4.
            ("SAVE + F#, G#, A#, C#", "Load project 1 to 4, the tape stopped. SAVE + EDIT + key saves to it."),
            ("hold SAVE", "Reset the algorithm's knobs. Two seconds: the engine. Four: every engine and the GLOBAL and KEYS pages."),
            ("hold REC", "Clear the track in hand. Keep holding and it asks CLEAR ALL?: tap REC to clear the whole tape."),
-           ("hold SEQ", "Swap the tape and the step sequencer."), ("hold GLO", "Metronome: CLICK REC, CLICK ON, CLICK OFF."),
+           ("hold ARP", "CHORDS."), ("hold SEQ", "Swap the tape and the step sequencer."), ("hold GLO", "Metronome: CLICK REC, CLICK ON, CLICK OFF."),
            ("hold HOME", "Silence everything (and send CC 123)."),
            ("OCT − / +", "Octave, two each way. Both together: the middle octave."),
            ("hold OCT − and OCT +", "USB host for a keyboard, or back to the computer.")]
@@ -694,9 +696,23 @@ def manual():
             stopped. Over changed work it asks LOAD P2? AGAIN first: the same keys within three seconds load it. With
             SAVE held the keys that hold a project light up. Another firmware may write over them: keep them on a
             computer with the <a href="companion/">companion page</a> (Chrome or Edge, Back up all).</p>
-          <h3>Chord memory</h3>
-          <p>Hold a chord and press EDIT + GLO: each key then plays that shape from itself. The CHORD page can also build chords
-            from the KEYS page's scale, or play a fixed shape.</p></div>
+          <h3>Chords</h3>
+          <p>Hold ARP for CHORDS. In MODE PADS the eight white keys from the lowest F play eight chords in the KEYS page's
+            root, from 24 sets (POP, BALLAD, SOUL, LOFI, JAZZ, CINEMA, HOUSE, DARK), each named on the screen; the other keys
+            play notes. K3 TYPE and K4 INV edit the pad last played, and keys held beside the pads with EDIT + GLO
+            become its chord; edited pads are saved, with projects too. VOICING SMOOTH keeps each chord close to the
+            last. MEMORY: hold a chord and press EDIT + GLO, and
+            each key then plays that shape from itself. SCALE builds chords from the KEYS page's scale, SHAPE plays a fixed
+            one.</p>
+          <p>The chord loop: on CHORDS' LOOP subpage, K1 BAR and K2 CHORD give each bar a pad, REST or none, or hold EDIT and
+            press a chord key to write that pad into the bar and move on. While the tape plays, the chords play on the
+            CHORDS track (T1) and their roots an octave down on the BASS track (T2), each on its own MIDI channel for a
+            DAW; PLAY's CHORDS and BASS move them or turn them off. The loop is never recorded, and every note it starts
+            ends when the tape stops or jumps. On MIX, OUT turns a track to MIDI: it sends what it plays and stays
+            silent, and HOME says MIDI.</p>
+          <p>FEEL, the fourth subpage: STYLE plays the loop's chords held (BLOCK), struck every eighth (PULSE), rolled up
+            after the bass (UP) or between the beats (OFFBEAT). HUMAN puts the loop's and the pads' notes a little late and
+            soft, up to 25 ms. SUGGEST outlines in gold the pads that follow the one last played, and blinks their keys.</p></div>
       </div>
     </section>
 
@@ -708,7 +724,7 @@ def manual():
       <table class="chart"><thead><tr><th>Effect</th><th>What it is</th><th>Knobs</th></tr></thead><tbody>{fx}</tbody></table>
       <h3>PUNCH</h3>
       <p>Hold FX and one of the eight white keys from the lowest F to hit the whole mix for as long as the key is held:
-        1 BRAKE, 2 ST 1/8, 3 ST 1/16, 4 ST 1/32 (stutters at TEMPO), 5 LPF and 6 HPF (a sweep over a bar), 7 CRUSH,
+        1 BRAKE, 2 ST 1/8, 3 ST 1/16, 4 ST 1/32 (stutters at TEMPO), 5 LPF and 6 HPF (a sweep over a beat), 7 CRUSH,
         8 GATE (1/16). A second punch key replaces the first, the key keeps its punch after FX is let go, and a strip at the
         bottom of the screen lights the one held. FX tapped alone still opens the FX page.</p>
       <p style="margin-top:12px">While the tape records, a punch goes on the track in hand and plays back on the whole mix. CUT,

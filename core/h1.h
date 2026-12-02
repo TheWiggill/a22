@@ -144,7 +144,8 @@ int h1_project_load(const void *state, uint32_t state_size, const void *loop, ui
  * save. h1_proj_take gives the ask once (0 none, 1 save, 2 load) and its project; the port says each frame which
  * projects hold a record (bit p) and which is being saved (-1 none), and how an ask ended (kind 3: a computer wrote
  * project p over USB). h1_proj_said gives the
- * words of a project toast once ("" none), for a screen reader. */
+ * words of a project toast, or a chord pad's (a capture, NEW SET?, NOT ON DRUMS), once ("" none), for a screen
+ * reader. */
 int h1_proj_take(int *p);
 void h1_proj_news(uint32_t have, int saving);
 void h1_proj_done(int kind, int p, int ok);
@@ -172,6 +173,9 @@ int h1_edit_held(void);                          /* 1 while EDIT is held (SELECT
 int h1_punch(void);                              /* the punch the hand holds, 1-8, else 0 */
 const char *h1_punch_name(int p);                /* "BRAKE", "ST 1/8" .. "GATE" ("" for none) */
 const char *h1_toast_now(void);                  /* the toast showing, "" when none */
+void h1_midi_listening(int on);                  /* the port, once a frame: 1 while something listens on USB MIDI (until
+                                                 * called: listening). A key on a MIDI-only track (MIX OUT) with none
+                                                 * says MIDI ONLY: NO USB */
 int h1_clear_all_asked(void);                    /* 1 while CLEAR ALL? waits for its answer */
 int h1_clear_all_answer(void);                   /* its answer, once: 1 kept, 2 cleared, else 0 */
 int h1_layers(void);                             /* always 1 in A22: recorded notes keep their engine (h1's LAYERS) */

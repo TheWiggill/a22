@@ -7,6 +7,60 @@ A22's own history starts here. It is derived from h1 as of its 0.3.0; h1's histo
 
 Not released yet. Projects: four tapes kept on the FM-1 and as files over USB, and USB audio stems.
 
+**Chord pads**
+- **Hold ARP** opens CHORDS, a page of its own; GLO's CHORD subpage moved there, and EDIT + GLO works as before.
+- MODE **PADS**: the eight white keys from the lowest F play eight chords, from 24 sets (POP, BALLAD, SOUL, LOFI, JAZZ,
+  CINEMA, HOUSE, DARK, three each), in the KEYS root or the lane's while the tape plays. The screen shows each chord and
+  its numeral. The tape, STEP, the arpeggiator, HOLD, STRUM and MIDI out get the notes. On KIT and SKINS the keys stay
+  drums.
+- VOICING **SMOOTH**: each chord takes the inversion closest to the last one.
+- CHORD PLAY shows the last chord on a keyboard.
+- The set is kept in a byte the saved state had spare; with sprint 2 the state became version 6 (below). Before it,
+  older firmware read PADS as OFF and SMOOTH as CLOSE.
+- Fixed: HOLD switched on while a key or a MIDI note was held left it sounding after HOLD was off again. HOLD now
+  keeps it, and MIDI's all notes off ends a MIDI one.
+- `tests/pads.c` and `tests/pads.txt`. Not yet timed on an FM-1.
+
+**CYCLE: KEYS out, for flash**
+- CYCLE's KEYS bank (piano and electric piano as single cycles, which keep neither a piano's attack nor its decay;
+  ELECTRIC and FM-4 play keys) is taken out: 16.5 KB of flash for the chord loop. Its two places are now **STR+RD**
+  and **STEP-S+R**: STRING on the left and REED on the right, SPREAD bringing the reed in (at 0 they are STRING).
+  The other three banks are the same to the bit. A song saved on KEYS or STEP-KEY plays the blend.
+
+**Your own chord pads**
+- CHORDS' K3 **TYPE** and K4 **INV** edit the pad last played. Keys held beside the pads with **EDIT + GLO** store
+  their chord in it, named when it is a known one (`PAD 1 F# MAJ`), MEM when not. An edited pad has a gold dot.
+- SET over edited pads asks `NEW SET? TURN AGAIN`: a second turn, after a pause and within three seconds, takes the
+  new set.
+- The saved state is version 6: version 5 with the edited pads appended. Settings and projects saved by earlier
+  releases load as before. **Firmware older than this cannot read settings or projects saved by it**: it starts with
+  its defaults, and its project load refuses them.
+
+**The chord loop**
+- A chord progression on the tape, to drive a DAW. CHORDS' new second subpage, **CHORD LOOP**: K1 BAR and K2 CHORD
+  (a pad, REST or none) for each bar; **EDIT + a chord key** writes that pad to the bar, plays it and moves on. Eight
+  cells show the bars with their chords and the playhead.
+- While the tape plays, the chord in force plays on the **CHORDS** track (T1) and its root an octave down on the
+  **BASS** track (T2), each on its track's MIDI channel; CHORD PLAY's K3 and K4 choose OFF or T1 to T4. It is never
+  recorded, and every note it starts ends, whatever stops or moves the tape. A drum engine on either sends MIDI only.
+  TAPE LANE marks a chord bar with its pad (P3), the deck's header names the chord sounding, and a chord in the scale
+  gives its bar the degree KEY tracks follow, unless the bar has a DEG.
+- **MIX OUT** (MIX's sixth subpage): a track can send MIDI and stay silent, for the keys, the arpeggiator, STEP, the
+  tape and the loop; it takes no voices. HOME's top bar says MIDI in gold on such a track, and a key played on it with
+  no computer listening says `MIDI ONLY: NO USB`.
+- The chords are kept in the tape's lane entries, in a byte older firmware zeroes: it loads the tape without them. The
+  tracks and MIX OUT are kept in the saved state's spare bytes. `tests/loop.c` and `tests/loop.txt`. Not yet timed on an
+  FM-1 or recorded in a DAW.
+
+**Chord feel**
+- CHORDS' fourth subpage, **FEEL**. **STYLE** plays the loop's chord and bass held for the bar (BLOCK, as before),
+  struck again every eighth (PULSE), rolled up a sixteenth a note after the bass (UP), or only on the eighths between
+  the beats (OFFBEAT; 6/8 in dotted quarters, 7/8 as 2+2+3). **HUMAN** puts each note of the loop, and each of a pad's notes after its lowest, up to 25 ms late and up
+  to 30 softer, note by note; chord memory and single keys stay as played. **SUGGEST** outlines in gold up to three
+  pads that follow the pad in hand well, one a root, a fifth down first, and blinks their keys.
+- Saved in the settings' spare bytes: no new version, and older firmware ignores them. At STYLE BLOCK and HUMAN 0 the
+  loop sends what it did, to the byte. `tests/feel.c` and `tests/feel.txt`. Not yet timed on an FM-1 or recorded in a DAW.
+
 **USB audio stems**
 - The USB audio input has ten channels: the mix on 1 and 2 as before (the same to the bit), and T1 to T4 on 3-4, 5-6,
   7-8 and 9-10. Each track is taken as it goes into the mix, after its volume and pan, with the limiter's gain and
@@ -44,6 +98,11 @@ Not released yet. Projects: four tapes kept on the FM-1 and as files over USB, a
   112 algorithms under PLATE 49.9% average, peak 74% (PERC GAMELAN); the jam's peak 77%, LATE 0.
 - Costs, on top of the stems: the image grows by 7,296 B to 563,536 B of the 581,564 B slot (projects and fm1-base's
   companion with its files); 864 B more SRAM, 9,336 B free (1,144 B past the 8 KB spare the build keeps).
+
+**PUNCH**
+- LPF and HPF sweep over a beat of TEMPO instead of a bar, so they bite as soon as the key is down: at 118 BPM the LPF
+  is at 250 Hz in half a second (it was still above 2 kHz a second in). The README's LPF said it opened from dull; it
+  closes from bright.
 
 ## 0.7.2
 

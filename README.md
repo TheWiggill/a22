@@ -42,7 +42,7 @@ together. Each algorithm keeps its own knob settings.
 | **PERC** | tuned percussion: eight modes a note, sympathetic strings at the top of SPACE | HANDPAN, MARIMBA, KALIMBA, TABLA, WOOD, GAMELAN, STEEL, GLITCH | PITCH, MALLET, RING, SPACE |
 | **WAVE** | wavetables: eight banks of fifteen waves, morphing, band-limited per octave | HARMON, ORGAN, VOX, DIGI, PULSE, SYNC, GLASS, GROWL | WAVE, SCAN, SPREAD, FILTER |
 | **CHIP** | 8-bit console voices: pulses, stepped triangle, noise, arpeggios | PULSE, TRI, NOISE, ARP, BASS, LEAD, DRUM, DUET | DUTY, SWEEP, ARP, CRUSH |
-| **CYCLE** | WAVE's player on single cycles of recorded instruments ([AKWF](docs/WAVETABLES.md)): four banks, each smooth and stepped | STRING, REED, KEYS, VOICE, STEP-STR, STEP-RD, STEP-KEY, STEP-VOX | WAVE, SCAN, SPREAD, FILTER |
+| **CYCLE** | WAVE's player on single cycles of recorded instruments ([AKWF](docs/WAVETABLES.md)): three banks, each smooth and stepped, and STRING and REED blended (SPREAD brings the reed in) | STRING, REED, STR+RD, VOICE, STEP-STR, STEP-RD, STEP-S+R, STEP-VOX | WAVE, SCAN, SPREAD, FILTER |
 | **SKINS** | two recorded drum kits ([Virtuosity Drums and VCSL](docs/SAMPLES.md)), a drum on every note: acoustic, and marching and orchestral, each dry, in a room, tight and vintage | STUDIO, LIVE, TIGHT, VINTAGE, ORCH, HALL, MARCH, SHELLAC | TUNE, DECAY, TONE, ROOM |
 
 ## Effects
@@ -64,10 +64,10 @@ track. FILTER, LOFI and THUMP work on the whole mix.
 The master bus has its own three-band EQ and drive (the MIX page's last subpage).
 
 **PUNCH.** Hold FX and one of the eight white keys from the lowest F to hit the whole mix for as long as the key is
-held: 1 BRAKE, 2 ST 1/8, 3 ST 1/16, 4 ST 1/32 (stutters at TEMPO), 5 LPF and 6 HPF (a sweep over a bar), 7 CRUSH,
-8 GATE (1/16). Other keys play notes, a second punch key replaces the first, and the key keeps its punch after FX is
-let go. A strip at the bottom of the screen shows the eight and lights the one held. FX tapped alone still opens the
-FX page, and EDIT + FX is still the bypass.
+held: 1 BRAKE, 2 ST 1/8, 3 ST 1/16, 4 ST 1/32 (stutters at TEMPO), 5 LPF (bright to dull over a beat, then held),
+6 HPF (thinned from the bottom up over a beat), 7 CRUSH, 8 GATE (1/16). Other keys play notes, a second punch key
+replaces the first, and the key keeps its punch after FX is let go. A strip at the bottom of the screen shows the
+eight and lights the one held. FX tapped alone still opens the FX page, and EDIT + FX is still the bypass.
 
 While the tape records, a punch goes on the track in hand and plays back on the whole mix (not from a muted track).
 CUT, PASTE and clear treat it like a knob move, REV swaps its start and end, and it ends at stop and at the wrap. A
@@ -84,10 +84,11 @@ A page's four columns are the four knobs. SELECT steps through its subpages.
 | Page | Button | Columns |
 |---|---|---|
 | FX | FX | The effect's four knobs |
-| MIX | SEL | Track volume, pan, FX send (one column a track); master LOW, MID, HIGH, DRIVE; KEY: OFF or ON per track (DRUM on a drum track) |
+| MIX | SEL | Track volume, pan, FX send (one column a track); master LOW, MID, HIGH, DRIVE; KEY: OFF or ON per track (DRUM on a drum track); OUT: SOUND or MIDI per track |
 | ENV | ENV | ATTACK, DECAY, SUSTAIN, RELEASE; the mod envelope's DEPTH, DECAY, VEL, PUNCH |
 | LFO | LFO | SHAPE, RATE, DEPTH, TO (pitch, a knob, level or pan) |
-| GLOBAL | GLO | TEMPO, SWING, TUNE, BRIGHT; KEYS: ROOT, SCALE, GLIDE, HOLD; CHORD: MODE, TYPE, VOICING, STRUM |
+| GLOBAL | GLO | TEMPO, SWING, TUNE, BRIGHT; KEYS: ROOT, SCALE, GLIDE, HOLD |
+| CHORDS | hold ARP | PADS: MODE, SET, and the pad in hand's TYPE and INV (in SCALE and SHAPE: TYPE); LOOP: BAR, CHORD; PLAY: VOICING, STRUM, CHORDS, BASS; FEEL: STYLE, HUMAN, SUGGEST |
 | SEQ | ARP | MODE (OFF, RIFF, SHAKE, UP, DOWN, UP/DOWN, RANDOM, CHORD), RATE, RANGE, GATE. In SHAKE: MODE, GRAV, SPIN, BOUNCE; MODE, CAGE |
 | TAPE | SEQ | TRACK (T1 to T4), BARS (1 to 32), SPEED (0.5X, 1X, 2X, REV), TRICK (BRAKE, stutters); edit: IN BAR, OUT BAR, SNAP, PITCH; LANE: BAR, ROOT, SCALE, DEG |
 
@@ -160,22 +161,68 @@ Modes of the SEQ page (ARP, then ALGORITHM; or hold EDIT and turn ALGORITHM anyw
 - **SHAKE:** every key drops a ball into a spinning cage, and the ball plays its note each time it bounces. GRAV,
   SPIN and BOUNCE are on the page, CAGE on its second subpage. KNOB 1 stays MODE.
 
-## Chord memory
+## Chords
 
-One key plays a chord. The settings are GLO's third subpage, CHORD:
+**Hold ARP** to open CHORDS. SELECT steps between PADS, LOOP, PLAY and FEEL.
 
-- **MODE:** OFF; MEMORY, a chord you play in; SCALE, chords from the KEYS page's root and scale (with CHROM, the
-  major scale); SHAPE, a fixed chord.
-- **TYPE:** in SCALE, TRIAD, 7TH, SUS2, SUS4, ADD9 or 6TH. In SHAPE, MAJ, MIN, SUS4, 7, MIN7, MAJ7, POWER or OCT.
-- **VOICING:** CLOSE; OPEN (the middle note up an octave); DROP2 (the second from the top down an octave); +BASS
-  (the root again an octave below).
-- **STRUM:** 0 plays the notes together; up to 60 ms between them, bottom up.
+- **MODE:** OFF; PADS, a chord on each of eight keys; MEMORY, a chord you play in; SCALE, chords from the KEYS page's
+  root and scale (with CHROM, the major scale); SHAPE, a fixed chord.
+- **PLAY** subpage: **VOICING:** CLOSE; OPEN (the middle note up an octave); DROP2 (the second from the top down an
+  octave); +BASS (the root again an octave below); SMOOTH (the inversion closest to the last chord). **STRUM:** 0
+  plays the notes together; up to 60 ms between them, bottom up. The screen shows the last chord on a keyboard.
+  **CHORDS** and **BASS:** where the chord loop plays (below), OFF or T1 to T4.
+
+**PADS.** The eight white keys from the lowest F play eight chords; the other keys play notes. K2 picks the **SET**:
+POP, BALLAD, SOUL, LOFI, JAZZ, CINEMA, HOUSE and DARK, three of each. The screen shows each pad's chord and its
+numeral (a minor one underlined; BORROWED for a chord whose root is outside the set's major or minor key). The chords
+are built from the KEYS page's ROOT, or the lane's while the tape plays; SCALE doesn't change them, and still snaps
+the other keys. OCT moves chords and notes together. On KIT and SKINS the keys stay drums. MONO plays a pad's root.
+
+**Your own pads.** The pad last played is the pad in hand, outlined on the screen. K3 **TYPE** and K4 **INV** edit
+it (INV 1 puts the lowest note an octave up, and so on). **Hold keys beside the pads and press EDIT + GLO** to store
+them in the pad in hand: it is named when the notes make a known chord (`PAD 1 F# MAJ`), MEM when not. Up to six
+notes, low to high. An edited pad has a gold dot; it is saved with the settings and with projects, and moves with
+ROOT as the set's do. Turning TYPE on a MEM pad replaces its notes with that type's. SET over edited pads asks
+`NEW SET? TURN AGAIN`: turn it again, after a pause and within three seconds, to drop the edits; anything else keeps
+them.
+
+**TYPE** (SCALE and SHAPE): in SCALE, TRIAD, 7TH, SUS2, SUS4, ADD9 or 6TH. In SHAPE, MAJ, MIN, SUS4, 7, MIN7, MAJ7,
+POWER or OCT.
 
 **Hold the keys and press EDIT + GLO** to store them as MEMORY's chord (up to six notes); each key then plays that
-shape from itself. EDIT + GLO with no keys held turns chords off and on.
+shape from itself. In MODE PADS they go into the pad in hand instead (above). EDIT + GLO with one key or none held
+turns chords off and on.
 
 The tape, the step sequencer, the arpeggiator and MIDI out get the chord's notes, so recordings play back as heard.
 MIDI in is never made into chords. MONO plays the root alone. A chord takes a voice per note, out of eight.
+
+**The chord loop.** A progression of pads that the tape plays, a chord a bar, for a song sketch or to drive a DAW.
+On the **LOOP** subpage, K1 **BAR** picks a bar and K2 **CHORD** sets its pad, REST (silence) or "-" (the chord before
+goes on). Or hold **EDIT and press a chord key**: that pad goes into the bar, plays, and BAR moves to the next (after
+the last, back to bar 1). Eight cells show the bars around the one in hand, each with its chord, the playhead outlined.
+While the tape plays, the chord in force plays on the **CHORDS** track (T1) and its root an octave down on the
+**BASS** track (T2), at velocity 100, each on its track's MIDI channel, in the key of the bar (GLO's, or the lane's).
+PLAY's K3 and K4 move them, or turn them OFF; both on one track share it. A muted track plays none of it, MONO plays
+the root, and a drum engine sends the notes over MIDI only. The loop is never recorded: what you play over it is.
+Every note it starts ends when the tape stops, jumps or changes, so a DAW keeps none hanging. The tape page's header
+names the chord sounding, TAPE LANE marks each chord bar (P3), and a chord whose root is in the scale gives its bar
+the degree KEY tracks follow, unless the bar has a DEG. STEP ignores the loop. Older firmware loads the tape without
+its chords.
+
+**FEEL.** The fourth subpage. K1 **STYLE** is how the loop plays each chord, and its bass with it: BLOCK holds it for
+the bar; PULSE strikes it again every eighth; UP plays the bass, then the chord's notes from the lowest up a sixteenth
+apart, and holds them; OFFBEAT plays it only on the eighths between the beats (6/8 counts its two beats in dotted
+quarters, 7/8 is 2+2+3), as heard, in REV too. K2 **HUMAN**
+plays the loop's notes, and a pad's notes after its lowest, up to 25 ms late and up to 30 softer at 100, note by note;
+at 0 they are on the grid. Chord memory and single keys stay as played. K3 **SUGGEST** outlines in gold up to three
+pads that follow the pad in hand well, one for each root, a fifth down first (after C: F, G, A MIN), and blinks their
+keys. Writing a bar with EDIT + a chord key on LOOP also makes that pad the pad in hand. The page draws a bar of the
+style. All three are saved with the settings.
+
+**MIX OUT.** On MIX, SELECT to OUT and turn a track to **MIDI**: it sends everything it plays (keys, arpeggiator,
+STEP, the tape, the chord loop) and makes no sound, and takes no voices. Mute stops STEP's, the tape's and the loop's
+notes on MIDI too; keys and the arpeggiator played on a muted track still go out. HOME's top bar says
+MIDI in gold for such a track, and a key played on it with no computer listening on USB says `MIDI ONLY: NO USB`.
 
 ## Hotkeys
 
@@ -192,7 +239,7 @@ MIDI in is never made into chords. MONO plays the root alone. A chord takes a vo
 | EDIT + FX | Effect on or bypassed |
 | EDIT + SEL | Mute the track in hand |
 | EDIT + ARP | Hold (latch) on and off |
-| EDIT + GLO | With keys held: store them as the chord. With none: chords off, or on again |
+| EDIT + GLO | With keys held (pad keys aside): store them as the chord, or in MODE PADS in the pad in hand. With one or none: chords off, or on again |
 | EDIT + LFO | DICE: roll the four knobs of the algorithm in hand, near where that algorithm sits |
 | EDIT + ENV | Back to the knobs before the last roll, and again to the roll |
 | SAVE | Save the settings now |
@@ -200,6 +247,7 @@ MIDI in is never made into chords. MONO plays the root alone. A chord takes a vo
 | SAVE + F#, G#, A#, C# | Load project 1 to 4 (the tape stopped). **SAVE + EDIT + key** saves to it (see Projects) |
 | hold SAVE | Reset the algorithm's knobs. About two seconds: the engine. Four: every engine and the GLOBAL and KEYS pages |
 | hold SEQ | Swap TAPE and STEP |
+| hold ARP | CHORDS (see Chords) |
 | hold GLO | Metronome: CLICK REC, CLICK ON, CLICK OFF |
 | hold HOME | Silence everything (and send CC 123) |
 | OCT − / + | Octave, two each way. Both together: the middle octave |
@@ -273,6 +321,9 @@ installer or its card on [The Firmware Hub](https://thefirmwarehub.com), or pres
 Hub's [Official firmware](https://thefirmwarehub.com/#official) box. A22 saves only its own settings, so leaving it
 doesn't bring back what an earlier firmware saved. Back up your projects first (see [Projects](#projects)): another
 firmware may write over them.
+
+Going back to an older A22: one from before your own chord pads cannot read the settings or projects this one saves.
+It starts with its defaults, and won't load those projects.
 
 ## If something goes wrong
 
