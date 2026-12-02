@@ -57,8 +57,9 @@ effects, mixer, sequencers and USB audio/MIDI support that, and the animated col
 
 - Real 240 × 240 screen captures of all fourteen engines: `docs/img/a22/*.png`; page captures `fx.png`, `mix.png`,
   `tape.png`.
-- Measured on an FM-1 with 0.7.2 (2026-11-27): 45 FPS average over the 112 algorithms with an eight-note chord and
-  PLATE (audio 49.5% average, 73% at its peak); a dense four-layer loop jam peaks at 75% audio with no late audio.
+- Measured on an FM-1 with 0.8.0 (2026-12-02): 43 FPS average over the 112 algorithms with an eight-note chord and
+  PLATE (audio 50.0% average, 74% at its peak); the chord loop peaks at 64% (the effect asleep) with no late audio.
+  With 0.7.2, a dense four-layer loop jam peaked at 75% audio with no late audio.
   Each CHANGELOG section lists what its release was measured doing.
 - No testimonials, users counts, press or reviews exist: never invent them.
 
