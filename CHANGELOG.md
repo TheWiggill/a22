@@ -5,7 +5,8 @@ A22's own history starts here. It is derived from h1 as of its 0.3.0; h1's histo
 
 ## 0.8.0
 
-Not released yet. Projects: four tapes kept on the FM-1 and as files over USB, and USB audio stems.
+Not released yet. Chord pads and a chord loop for the DAW, four projects kept on the FM-1 and as files over USB,
+USB audio stems, and PUNCH's sweeps over a beat.
 
 **Chord pads**
 - **Hold ARP** opens CHORDS, a page of its own; GLO's CHORD subpage moved there, and EDIT + GLO works as before.
