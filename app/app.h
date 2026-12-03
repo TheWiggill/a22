@@ -20,7 +20,12 @@ void app_splash(void);                   /* instrument comes up */
 #define APP_SPLASH_RGB RGB(0, 0, 0)
 /* the platform's own canvas (its update, crash and safe-mode screens draw text a strip at a time): a strip of
  * 48 rows is enough, and the pool needs the rest for the framebuffer and the delay lines */
+#if PLAT_SMK37                           /* the SMK-37's input (keys, pads, analog) takes about 1.1 KB more SRAM: 40 rows
+                                         * keep fm1-base's 8 KB spare, and still hold its tallest face (32 rows) whole */
+#define APP_CANVAS_PX (240u * 40u)
+#else
 #define APP_CANVAS_PX (240u * 48u)
+#endif
 #define APP_BLOCK 256u                   /* frames per audio block: 5.8 ms */
 #define APP_USB_HOST_NAME                /* the USB host reads a keyboard's name, to show when it connects */
 /* a 4 KiB erase (the store's saves, the tape's ring) in windows of about 1 ms with the interrupts and the sound on

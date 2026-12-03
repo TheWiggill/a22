@@ -157,7 +157,7 @@ static void midi_in(void)
  * Faders: the four tracks' volumes, each once it moves. Wheels: bend +-2 and vibrato on the track in hand. */
 static const uint8_t SMK_WHITE[NPADS] = PLAT_WHITE_KEYS;
 static const uint8_t SMK_ENC[H1_NENC] = {EN_K2, EN_K3, EN_K4, EN_K5, EN_K6, EN_K7, EN_K8};   /* by H1_ENC_* */
-#define SMK_MASTER_STEP 96u                             /* a detent of K1 (of 4096), as fm1-base's K5 */
+#define A22_K1_STEP 96u                             /* a detent of K1 (of 4096), as fm1-base's K5 */
 static uint64_t smk_keys_was;                           /* bit k: key k (0 = C3) down as h1 has it */
 
 static void smk_keys(void)                              /* keys and pads, played in h1's key numbers */
@@ -194,7 +194,7 @@ static void smk_encoders(void)
     uint32_t k;
     int32_t d = plat_enc(EN_K1), m;
     if (d) {                                            /* MASTER: the platform saves it after the turning */
-        m = (int32_t)plat_master() + d * (int32_t)SMK_MASTER_STEP;
+        m = (int32_t)plat_master() + d * (int32_t)A22_K1_STEP;
         plat_master_set((uint32_t)(m < 0 ? 0 : m > 4096 ? 4096 : m));
     }
     for (k = 0; k < H1_NENC; k++) {
