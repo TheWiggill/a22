@@ -346,6 +346,9 @@ int seq_accent(int tick_in_bar);
 void eng_init(uint32_t sample_rate);
 void eng_post(int type, int a);
 void eng_post_note(int on, int note, int vel, int from_midi);
+#if H1_SMK37
+extern volatile f32 smk_bend, smk_vib;          /* the SMK-37's wheels (ui.c h1_wheels): semitones, for synth.c */
+#endif
 void eng_post_auto(int knob, int val);
 void eng_post_auto_in(int knob, int val);  /* the same, set over MIDI in: on the tape, never sent back out */
 void eng_post_lane(int bar, int field, int value);   /* EV_LANE: a lane entry's ROOT, SCALE or DEG (31: none) */

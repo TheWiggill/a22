@@ -355,6 +355,10 @@ static const Blk *track_set(int t, int part, int is_seq)
         r->b.k[r->m.kmod_k] = sat(r->b.k[r->m.kmod_k] + r->m.kmod);
     r->b.lfo = r->m.lfo;
     r->b.bend = r->m.bend + (is_seq ? tape_pitch_shift() : 0.0f);
+#if H1_SMK37
+    if (live)                                    /* the SMK-37's wheels: bend and vibrato on the track in hand */
+        r->b.bend += smk_bend + smk_vib * tsin(blk_time * 10.0f);
+#endif
     r->b.menv_amt = r->m.menv_amt;
     r->b.vel_sens = r->m.vel_sens;
     r->b.punch = r->m.punch;

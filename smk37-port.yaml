@@ -1,0 +1,133 @@
+# smk37-port.yaml: every decision for the A22 SMK-37 port, in one place (fm1-to-smk37 AGENTS.md, step 0).
+# Change this file first, then the code. Patterns: fm1-to-smk37 docs/06-mapping-patterns.md.
+
+firmware:
+  name: "A22"               # unchanged on the SMK-37
+  upstream: "https://github.com/abektes/a22"
+  base: "c6cc432"           # main after 0.8.0 (Merge pull request #30)
+  family: other             # no shared history with SLOOP or Felucca: built on fm1-base + felucca-bsp submodules
+  board_layer: by_hand      # fm1-to-smk37 docs/01-hardware.md as datasheet, the Felucca 1.6 layer as model
+  board_home: submodules    # the SMK-37 board lives in felucca-bsp (boards/smk37) and fm1-base; A22 gets a small
+                            # PR on top that selects the board and maps its UI
+  board_source:             # the existing layers' SMK-only parts, applied to A22's pins (not their newer main):
+    felucca_bsp: "a22-smk37 = fdd709f + hugelton/felucca-bsp smk37-inhouse's SMK diff (6afe713)"
+    fm1_base: "a22-smk37 = 3039770 + charlesvestal/fm1-base smk37-inhouse's SMK diff (99aa3b5), the 8ENC master
+               save (88ab3cf), FM1B_BUILD_ID (33f3b4d)"
+  lost_on_smk:
+    - TRS MIDI IN / MIDI clock in over TRS (PH8 is a matrix row)
+    - the stock firmware's settings area is cleared on first boot (calibration and the way back to stock untouched)
+  priorities:               # all four matter equally
+    - engines and sound shaping (14 engines, algorithms, the four live knobs)
+    - tape and sequencers (4-track tape, automation, Riff/Shake, arp, step sequencer, snapshots)
+    - mixer and effects
+    - live playing (keys, velocity, bend)
+
+delivery:
+  mode: upstream            # PRs: felucca-bsp / fm1-base (board), then abektes/a22 (board select + UI mapping)
+  pr: ""
+  fork: ""                  # TBD: the porter's forks of a22, fm1-base, felucca-bsp (branch a22-smk37 / smk37)
+  package: "a22-smk37.fwsc, a22-smk37-elite.fwsc, a22-smk37-mke.fwsc"
+  usb_name: "A22 FM-1"      # app/fm1.toml usb_product, kept as is (see open_questions)
+  data_family: "A22"        # own family; other firmwares' data is cleared on a switch
+  copyright: ""             # TBD: the porter's name for new SMK file headers
+
+models:
+  - pro                     # SMK-37 Pro; also Starrykey 37 Play
+  - elite                   # SMK-37 Elite
+  - mke                     # MKE-P37
+
+storage:                    # SMK flash (fm1-base plat.h PLAT_SMK37), all behind PLAT_SMK37 in app.h / app.c
+  OBJ_STATE: 0xEB000        # PLAT_GLOB, the board's settings pair (the FM-1's 0xFC000 is the SMK's protected USR)
+  OBJ_PANEL: 0xA1000        # the board's autosave pair (FL_AUTO)
+  OBJ_LOOP: 0xE8000         # the top of the data area 0xC2000..0xE9FFF
+  ring: "0xDE000..0xE7FFF, 2 slots of 5 sectors (the FM-1 has 4: the data area is 40 sectors)"
+  projects: "0xC5000..0xDDFFF, 5 slots of 5 sectors (the FM-1's 0xAF000 is the SMK's owner tag)"
+  not_used: "XDATA0/XDATA1 for raw records: inside the SMK loader's update-record window (the 0xF00 rule)"
+
+keys:
+  middle: fm1               # keys 5..31 (F3..G5) = the FM-1's 27 keys, velocity from the factory curves
+  outer: extend             # C3-E3 and G#5-C6 play more notes
+  outer_drums: {}
+  velocity: factory         # plus a KEY VELOCITY setting if A22's menu has room (DYNAMIC default)
+
+pads:
+  pattern: steps            # the FM-1's 16 white keys / steps
+  order: reading            # pads 1-8 top row (hardware pads 0..7), 9-16 bottom (8..15)
+  colours: screen
+  idle: dark
+  playhead: bright
+  picker:
+    enabled: false
+  velocity: true
+  notes: ""
+
+faders:
+  pattern: mixer
+  takeover: soft
+  fixed: [tape track 1 level, tape track 2 level, tape track 3 level, tape track 4 level]
+  screen: bar
+
+wheels:
+  pitch:
+    target: bend
+    range_semitones: 2
+    applies_to: selected
+  mod:
+    target: vibrato
+    detail: ""
+  calibration: auto
+
+rules:
+  no_doubles: true
+  doubles_allowed: []
+
+knobs:
+  layout: fm1               # fm1.toml app_smk_8enc: A22 maps K1..K8 itself (fm1-base's default would be K5 MASTER,
+                            # K6..K8 SELECT/ALGORITHM/PRESETS, K1..K4 the knobs)
+  K1: master
+  K2: select
+  K3: algorithm
+  K4: presets
+  K5: live knob 1
+  K6: live knob 2
+  K7: live knob 3
+  K8: live knob 4
+  step: detent
+  pages: {}
+
+buttons:
+  map: printed
+  names: firmware
+  extra:                    # unused for now (no doubles); proposals still to be made and approved
+    KNOB BANK: ""
+    FADER BANK: ""
+    "<": ""
+    ">": ""
+
+screen:
+  style: keep               # A22's UI and colours, placed for the SMK panel; on-screen K1..K4 shown as K5..K8
+  colours: "A22's own"
+  rules:
+    - group screens by meaning; the knob block at the bottom of the screen
+    - the screen shows what you touch first (value next to the thing, a short hint line)
+    - same colours and same places on screen and panel
+    - no hidden modes; play first, few menus
+
+pedal: none
+
+modes: {}                   # none found yet; re-check while reading A22's input code (step 4)
+
+build:
+  environment: host_sim_only  # no WSL/JieLi toolchain yet: code is tested with the plain-cc host simulator only;
+                              # device builds, byte-identical FM-1 checks and packages wait for a toolchain
+
+byte_identical:             # fm1-base's build_id hashes the text of app/, device/, include/ and the bsp's chip/
+                            # into the binary (FM1B_BUILD), so any source change there moves the FM-1 bytes. The
+                            # comparison pins it to the baseline's (FM1B_BUILD_ID=<baseline id> ./build.sh); all other
+                            # bytes must match. Approved by the owner (2026-12-02) as the reading of hard rule 2.
+open_questions:
+  - "USB name on the SMK is \"A22 FM-1 SMK-37\" (fm1-base adds \" SMK-37\" to usb_product)"
+  - the master level is kept by the platform (with the panel object); A22's projects do not carry it
+  - USB product is "A22 FM-1": keep it on the SMK (playbook default), or a board-neutral name? (FM-1 build unchanged either way)
+  - what KNOB BANK, FADER BANK, "<" and ">" do (agent proposes)
+  - porter name for copyright lines; fork locations for hosting until merged

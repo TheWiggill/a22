@@ -26,7 +26,11 @@
 static const char *const O_ARPMODE[] = {"OFF", "RIFF", "SHAKE", "UP", "DOWN", "UPDN", "RAND", "CHORD"};
 static const char *const O_RATE[]    = {"1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32"};
 static const char *const O_SHAPE[]   = {"SINE", "TRI", "RAMP", "SQR", "RAND", "DRIFT", "ENV"};
+#if H1_SMK37                                    /* the FM-1's KNOB 1..4 are K5..K8 on the SMK-37 */
+static const char *const O_TARGET[]  = {"PITCH", "K5", "K6", "K7", "K8", "LEVEL", "PAN"};
+#else
 static const char *const O_TARGET[]  = {"PITCH", "K1", "K2", "K3", "K4", "LEVEL", "PAN"};
+#endif
 static const char *const O_TIME[]    = {"1/32", "1/16", "1/8T", "1/8", "3/16", "1/4", "3/8", "1/2"};
 static const char *const O_ROOT[]    = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 static const char *const O_SCALE[]   = {"CHROM", "MAJOR", "MINOR", "PENTA", "MPENT", "BLUES", "DORIAN", "WHOLE"};
@@ -382,6 +386,9 @@ static int seq_write_was, riff_rec_was;
 static uint32_t enc_ms[H1_NENC];
 enum { KD_NOTE = 1, KD_PAD };                    /* how a key went down: key_note is its note, or its pad */
 static uint8_t key_note[H1_NKEYS], key_down[H1_NKEYS];
+#if H1_SMK37
+static uint8_t key_vel_now;                     /* the velocity h1_key_vel hands h1_key for a note-on, 0 none */
+#endif
 static uint8_t drum_said;                        /* NOT ON DRUMS said since the engine, track or MODE last changed */
 static uint8_t midi_said;                        /* MIDI ONLY: NO USB said since the track or its OUT last changed */
 static uint8_t midi_listen = 1;                  /* something listens on USB MIDI (the port says, h1_midi_listening) */
@@ -858,6 +865,11 @@ SMALL void h1_key(int key, int down)
         note = iclamp(scale_snap(53 + key + 12 * st.octave), 0, 127);
         key_down[key] = KD_NOTE;
         key_note[key] = (uint8_t)note;
+#if H1_SMK37
+        if (key_vel_now)                         /* (h1_key_vel: the key's velocity, else 127 as on the FM-1) */
+            eng_post_note(1, note, key_vel_now, 0);
+        else
+#endif
         eng_post(EV_NOTE_ON, note);
     } else if (key_down[key]) {                  /* (by how it went down, whatever is set by now) */
         eng_post(key_down[key] == KD_PAD ? EV_PAD_OFF : EV_NOTE_OFF, key_note[key]);
@@ -883,6 +895,43 @@ void h1_midi(uint8_t status, uint8_t d1, uint8_t d2)
         mark_dirty();                            /* (a knob set over MIDI is saved as a turned one is) */
     }
 }
+
+#if H1_SMK37
+/* ---- the SMK-37's extras (h1.h): velocity, the outer keys, the wheels, the faders --------------------------- */
+volatile f32 smk_bend, smk_vib;
+static uint8_t outer_note[10], outer_down[10];  /* C3..E3 (0..4) and G#5..C6 (5..9): the note each sounds, 1 down */
+
+void h1_key_vel(int key, int down, int vel)
+{
+    int i, note;
+    if (key >= 0 && key < H1_NKEYS) {
+        key_vel_now = down ? (uint8_t)iclamp(vel, 1, 127) : 0;
+        h1_key(key, down);
+        key_vel_now = 0;
+        return;
+    }
+    if (key < H1_KEY_LO || key > H1_KEY_HI)
+        return;
+    i = key < 0 ? key - H1_KEY_LO : 5 + key - H1_NKEYS;
+    if (down && !outer_down[i]) {                /* (the same note the FM-1's keys would give it: octave and scale) */
+        note = iclamp(scale_snap(53 + key + 12 * st.octave), 0, 127);
+        outer_down[i] = 1;
+        outer_note[i] = (uint8_t)note;
+        eng_post_note(1, note, iclamp(vel, 1, 127), 0);
+    } else if (!down && outer_down[i]) {
+        outer_down[i] = 0;
+        eng_post(EV_NOTE_OFF, outer_note[i]);
+    }
+}
+
+void h1_wheels(int bend, int mod)
+{
+    smk_bend = (f32)iclamp(bend, -8192, 8191) * (2.0f / 8192.0f);
+    smk_vib = (f32)iclamp(mod, 0, 127) * (1.0f / 127.0f);
+}
+
+int h1_track_now(void) { return st.track & 3; }
+#endif
 
 /* ---- MASTER & Track Volume Ring ------------------------------------------------------- */
 static f32 ring_value(int kind)
@@ -914,6 +963,24 @@ static void set_trk_vol(int v)
     }
     ring_show(RING_INST);
 }
+
+#if H1_SMK37
+void h1_track_level(int t, int level)
+{
+    static const char *const NAME[4] = {"T1 LEVEL ", "T2 LEVEL ", "T3 LEVEL ", "T4 LEVEL "};
+    t &= 3;
+    level = iclamp(level, 0, 100);
+    if (t == st.track) {                         /* the track in hand: its volume ring, as EDIT + SELECT shows it */
+        set_trk_vol(level);
+        return;
+    }
+    if (level != st.trk[t].vol) {
+        st.trk[t].vol = (uint8_t)level;
+        mark_dirty();
+    }
+    toast(NAME[t], level, 1, 0, -1);
+}
+#endif
 
 int h1_global_volume(void)
 {

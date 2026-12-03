@@ -96,6 +96,12 @@ python3 tests/projfiles.py "$out/a22_host"
 # tools/a22_stems.py: T1 to T4 on 3-4 to 9-10 in turn, fitting the mix but for its master bus, T1 muted silent
 "$out/a22_host" tests/stems.txt "$out"
 python3 tools/a22_stems.py "$out/stems.wav" --check
+# the SMK-37 build (app_smk_8enc): its keys with velocity, the outer keys, the pads as the white keys, K1..K8, a fader,
+# the wheels and its four spare buttons (tests/smk37.txt); the FM-1's host build is made again below
+FM1B_BOARD=smk37 FM1B_MODEL=pro ./build.sh --host
+"$out/a22-smk37_host" tests/smk37.txt "$out"
+# and its flash places: the ring's two slots and the projects, as looppower, ringerase and projects check the FM-1's
+for s in looppower ringerase projects; do "$out/a22-smk37_host" "tests/smk37_$s.txt" "$out"; done
 # (that build has the second core, as the firmware does: the simulator runs its jobs at once, in order)
 # and the build without it: the same script
 FM1B_CPU2=0 ./build.sh --host

@@ -338,7 +338,7 @@ From fm1-base, which A22 is built on:
 
 ## Compatibility
 
-- **M-VAVE FM-1 only,** not the SMK-37.
+- **M-Vave SMK-37:** see [SMK-37 instructions](SMK37.md).
 - **Both flash chips:** the original Puya P25Q80 (JEDEC `0x856014`) and the UC25HQ80 (`0xB36014`). Since 0.7.2 the
   panel gets its full setup, which the newer units need; reports from them are welcome.
 - USB audio out (the mix and the four tracks), USB MIDI in and out, or USB host for a keyboard; MIDI in over the TRS jack. No MIDI out over TRS and

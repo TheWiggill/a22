@@ -148,6 +148,94 @@ static void midi_in(void)
  * posts to the core's queue (the main loop stays its one writer). What could change what the frame is drawing is
  * left to the frame's input: keys while a button is held (SAVE + a key is a snapshot), and MIDI from the first
  * message that is not a note on, with all after it, kept in order and played there. At most once a millisecond. */
+#if PLAT_SMK37
+/* ---- the M-VAVE SMK-37 (fm1-base board = "smk37", fm1.toml app_smk_8enc; smk37-port.yaml, SMK37.md) ---------------
+ * Keys: all 37 with their velocity (h1_key_vel: the FM-1's 27 in the middle, F3..G5, and five more each side). Pads:
+ * the FM-1's 16 white keys in reading order (the top row 1..8), with their velocity, so they are the steps, snapshots
+ * and chord pads the white keys are; lit as those keys' lights, in the track in hand's colour. K1: MASTER (the
+ * platform keeps it with the panel calibration); K2..K4 SELECT, ALGORITHM, PRESETS; K5..K8 the FM-1's KNOB 1..4.
+ * Faders: the four tracks' volumes, each once it moves. Wheels: bend +-2 and vibrato on the track in hand. */
+static const uint8_t SMK_WHITE[NPADS] = PLAT_WHITE_KEYS;
+static const uint8_t SMK_ENC[H1_NENC] = {EN_K2, EN_K3, EN_K4, EN_K5, EN_K6, EN_K7, EN_K8};   /* by H1_ENC_* */
+#define SMK_MASTER_STEP 96u                             /* a detent of K1 (of 4096), as fm1-base's K5 */
+static uint64_t smk_keys_was;                           /* bit k: key k (0 = C3) down as h1 has it */
+
+static void smk_keys(void)                              /* keys and pads, played in h1's key numbers */
+{
+    uint64_t held = plat_keys37(), hit = plat_keys37_pressed() | plat_keys37_retrig();
+    uint32_t pads = plat_pads(), pads_hit = plat_pads_pressed();
+    uint8_t pad_vel[NKEYS37] = {0};
+    int k, p;
+    (void)keys_was;                                     /* (the FM-1's 27 keys' state: not used here) */
+    for (p = 0; p < NPADS; p++) {                       /* a pad is its white key (5 + : the keys from C3) */
+        k = 5 + SMK_WHITE[p];
+        if (pads >> p & 1u)
+            held |= (uint64_t)1 << k;
+        if (pads_hit >> p & 1u) {
+            hit |= (uint64_t)1 << k;
+            pad_vel[k] = (uint8_t)plat_pad_vel(p);
+        }
+    }
+    for (k = 0; k < NKEYS37; k++) {
+        int was = (int)(smk_keys_was >> k & 1u), now = (int)(held >> k & 1u), struck = (int)(hit >> k & 1u);
+        int vel = pad_vel[k] ? pad_vel[k] : plat_key_vel(k);
+        if (struck && was)                              /* struck again while down: the note again */
+            h1_key_vel(k - 5, 0, 0);
+        if (struck || (now && !was))
+            h1_key_vel(k - 5, 1, vel);
+        if (!now && (was || struck))                    /* (a tap between two reads: on, then off) */
+            h1_key_vel(k - 5, 0, 0);
+    }
+    smk_keys_was = held;
+}
+
+static void smk_encoders(void)
+{
+    uint32_t k;
+    int32_t d = plat_enc(EN_K1), m;
+    if (d) {                                            /* MASTER: the platform saves it after the turning */
+        m = (int32_t)plat_master() + d * (int32_t)SMK_MASTER_STEP;
+        plat_master_set((uint32_t)(m < 0 ? 0 : m > 4096 ? 4096 : m));
+    }
+    for (k = 0; k < H1_NENC; k++) {
+        d = plat_enc(SMK_ENC[k]);
+        if (d)
+            h1_encoder((int)k, (int)d);
+    }
+}
+
+static void smk_extras(void)                            /* each frame: the faders and the wheels */
+{
+    static int16_t fader_at[4] = {-1, -1, -1, -1};      /* where each stood at the start, -1 not yet read */
+    static uint8_t fader_live, fader_was[4];
+    int i, v;
+    for (i = 0; i < 4; i++) {
+        v = plat_fader(i);
+        if (fader_at[i] < 0)
+            fader_at[i] = (int16_t)v;
+        if (!(fader_live >> i & 1u)) {                  /* soft takeover: only once it has moved */
+            if (v - fader_at[i] > 2 || fader_at[i] - v > 2)
+                fader_live |= (uint8_t)(1u << i);
+            else
+                continue;
+        } else if (v == fader_was[i])
+            continue;
+        fader_was[i] = (uint8_t)v;
+        h1_track_level(i, (v * 100 + 63) / 127);
+    }
+    h1_wheels(plat_wheel(PLAT_WHEEL_PITCH), plat_wheel(PLAT_WHEEL_MOD));
+}
+
+static void smk_pads_lit(void)                          /* the white keys' lights on the pads, the track's colour */
+{
+    static const uint32_t TRACK_RGB[4] = {0x3B9EFFu, 0x44E37Eu, 0xF0F3F8u, 0xFF6B1Au};   /* blue, green, white, orange */
+    uint32_t keys = h1_key_leds(), rgb = TRACK_RGB[h1_track_now()];
+    int p;
+    for (p = 0; p < NPADS; p++)
+        plat_pad_rgb(p, keys >> SMK_WHITE[p] & 1u ? rgb : 0u);
+}
+#endif
+
 static void input_drawing(void)
 {
     static uint32_t at;
@@ -157,11 +245,16 @@ static void input_drawing(void)
         return;
     at = now;
     if (!btn_was && !plat_buttons()) {
+#if PLAT_SMK37
+        (void)keys; (void)k;
+        smk_keys();
+#else
         keys = plat_keys();
         for (k = 0; k < NKEYS; k++)
             if ((keys ^ keys_was) >> k & 1u)
                 h1_key((int)k, (int)(keys >> k & 1u));
         keys_was = keys;
+#endif
     }
     while (n_midi_held < sizeof midi_held / sizeof midi_held[0] && plat_midi_in(&pkt, &port)) {
         uint32_t type = (pkt >> 8) & 0xF0u;
@@ -212,6 +305,19 @@ static void usb_news(void)
         h1_midi(0xB0, 123, 0);
 }
 
+#if PLAT_SMK37
+static void input(void)
+{
+    uint32_t btn = plat_buttons(), k;
+    smk_keys();
+    for (k = 0; k < H1_NBTN; k++)                           /* the FM-1's 14 (KNOB BANK, FADER BANK, < and > free) */
+        if ((btn ^ btn_was) >> k & 1u)
+            h1_button((int)k, (int)(btn >> k & 1u));
+    smk_encoders();
+    btn_was = btn;
+    midi_in();
+}
+#else
 static void input(void)
 {
     uint32_t keys = plat_keys(), btn = plat_buttons(), k;
@@ -230,6 +336,7 @@ static void input(void)
     btn_was = btn;
     midi_in();
 }
+#endif
 
 /* ---- fm1-base's calls ----------------------------------------------------------------------- */
 /* A start that crashes or hangs in its first 30 seconds is counted by the platform, and two in a row are
@@ -329,9 +436,18 @@ static void midi_send(uint8_t status, uint8_t d1, uint8_t d2)
  * sound) and once the loop is stopped and nothing sounds, all but the one holding the loop, a sector a frame.
  * Before this the loop was store object OBJ_LOOP: read once, when the ring holds none. */
 #define RING_SECT 5u                     /* sectors a slot */
+#if PLAT_SMK37
+/* The SMK-37's data area is 40 sectors (0xC2000..0xE9FFF): the loop's pair at its top (app.h), two slots of the ring
+ * under it and the five project slots under those. Two slots: one holds the loop, the other takes the next saves;
+ * once both are full while the tape plays, saves wait until it stops (four on the FM-1 go on longer) */
+#define RING_SLOTS 2u
+#define RING_SLOT_BYTES (RING_SECT * 4096u)
+#define RING_BASE (0xE8000u - RING_SLOTS * RING_SLOT_BYTES)   /* 0xDE000: just under the loop's pair */
+#else
 #define RING_SLOTS 4u
 #define RING_SLOT_BYTES (RING_SECT * 4096u)
 #define RING_BASE (0xDC000u - RING_SLOTS * RING_SLOT_BYTES)   /* 0xC8000: just under the panel's calibration */
+#endif
 #define RING_BODY 256u
 #define RING_MAGIC 0x52323241u           /* "A22R": a record */
 #define RING_DEAD 0x58323241u            /* "A22X": a save given up; its length says how far it got */
@@ -352,7 +468,11 @@ static struct {
     uint32_t defer;                      /* frames this save has waited for lighter renders, in all (ring_go) */
     uint32_t gen;                        /* h1_loop_gen when it began: h1_loop is the engine's own memory, so a
                                           * take recorded meanwhile moves its events, and that save is dropped */
+#if PLAT_SMK37
+} ring = {-1, 0, 0, {RING_FULL, RING_FULL}, -1, 0, 0, 0, 0, 0, 0, 0};
+#else
 } ring = {-1, 0, 0, {RING_FULL, RING_FULL, RING_FULL, RING_FULL}, -1, 0, 0, 0, 0, 0, 0, 0};
+#endif
 /* After a failed start the ring is not read (its record might be what crashed it), so nothing is known of its
  * slots. The saved tape is then left alone until a new tape is saved over it: every slot erased first, since an
  * old record's higher number would otherwise win at the next start. (Once ring_step erased all four at once.) */
@@ -653,9 +773,15 @@ static void ring_step(void)
 #ifdef PLAT_HOST
 static void ring_dump(void)
 {
+#if PLAT_SMK37
+    printf("ring: loop in slot %d at 0x%X (0x%X), seq %u, fill %X %X\n", ring.cur, (unsigned)ring.cur_at,
+           ring.cur >= 0 ? (unsigned)(ring_off(ring.cur) + ring.cur_at) : 0u, (unsigned)ring.seq,
+           (unsigned)ring.fill[0], (unsigned)ring.fill[1]);
+#else
     printf("ring: loop in slot %d at 0x%X (0x%X), seq %u, fill %X %X %X %X\n", ring.cur, (unsigned)ring.cur_at,
            ring.cur >= 0 ? (unsigned)(ring_off(ring.cur) + ring.cur_at) : 0u, (unsigned)ring.seq,
            (unsigned)ring.fill[0], (unsigned)ring.fill[1], (unsigned)ring.fill[2], (unsigned)ring.fill[3]);
+#endif
 }
 #endif
 
@@ -677,7 +803,12 @@ static void ring_dump(void)
 #define PROJ_VERSION 1u
 #define PROJ_HEAD 32u                    /* the header's bytes, at the start of its page (RING_BODY) */
 #define PAGES(n) (((n) + RING_PAGE - 1u) & ~(RING_PAGE - 1u))
+#if PLAT_SMK37                            /* 0xC5000..0xDDFFF: above the board's protected BTIF and its owner tag */
+typedef char proj_in_the_data_area[PROJ_BASE == 0xC5000u && PROJ_BASE >= PLAT_DATA_LO ? 1 : -1];
+typedef char ring_under_the_loop[RING_BASE + RING_SLOTS * RING_SLOT_BYTES <= 0xE8000u ? 1 : -1];
+#else
 typedef char proj_in_the_data_area[PROJ_BASE == 0xAF000u && PROJ_BASE >= PLAT_DATA_LO ? 1 : -1];
+#endif
 typedef char proj_fits_a_slot[RING_BODY + PAGES(H1_STATE_MAX) + PAGES(H1_LOOP_MAX) <= PROJ_SLOT_BYTES ? 1 : -1];
 
 static struct {
@@ -1320,6 +1451,10 @@ void app_frame(void)
     if (US(t2 - t1) > perf.send_max) perf.send_max = US(t2 - t1);
     plat_glow(1);
     plat_leds(h1_button_leds(), h1_key_leds());
+#if PLAT_SMK37
+    smk_extras();
+    smk_pads_lit();
+#endif
     speak();
     /* the state's save erases flash, which stalls the sound for a moment: only when it is silent (h1_quiet: nothing
      * playing, the tails gone), or at once after SAVE, playing or not (h1_state_asked: one try, so a failing write does

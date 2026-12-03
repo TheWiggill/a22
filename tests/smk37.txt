@@ -1,0 +1,71 @@
+# A22 on the simulated M-VAVE SMK-37 (fm1-base board = "smk37", app_smk_8enc; SMK37.md):
+#   FM1B_BOARD=smk37 FM1B_MODEL=pro ./build.sh --host
+#   app/build/host/a22-smk37_host tests/smk37.txt app/build/host
+wait 600
+shot smk-boot.png
+# a middle key (C4: the FM-1's key 7, the SMK's key 12) sounds with its velocity, and lets go
+key37 12 down 90
+wait 50
+peakreset
+wav smk-key.wav
+wait 300
+wavstop
+expect peak_db_min -50
+key37 12 up
+wait 400
+# the outer keys play notes too: C3 below the FM-1's range and C6 above it
+key37 0 down 100
+wait 50
+peakreset
+wav smk-c3.wav
+wait 300
+wavstop
+expect peak_db_min -50
+key37 0 up
+wait 400
+tapkey37 36 127
+wait 50
+# a pad is its white key: pad 1 (the top row's first) is F3
+pad 0 down 110
+wait 50
+peakreset
+wav smk-pad.wav
+wait 300
+wavstop
+expect peak_db_min -50
+pad 0 up
+wait 400
+padleds
+# the knobs: K4 is PRESETS (the FM-1's PRESETS), said as on the FM-1
+listen
+wait 100
+said HOME. RATIO. DEPTH. FEEDBK. FILTER
+turn K4 1
+wait 200
+said ELECTRIC. RHODES
+# K1 is MASTER; K5..K8 are the FM-1's KNOB 1..4
+turn K1 -3
+wait 50
+turn K5 2
+wait 200
+# a fader acts once it moves: track 2's volume
+fader 1 20
+wait 50
+fader 1 100
+wait 50
+# the wheels: bend and vibrato on the track in hand
+wheel pitch 8000
+wheel mod 127
+key37 12 down 90
+wait 300
+key37 12 up
+wheel pitch 0
+wheel mod 0
+wait 200
+# KNOB BANK, FADER BANK, < and > do nothing yet: no crash, no note
+tap KBANK
+tap FBANK
+tap LEFT
+tap RIGHT
+wait 50
+leds

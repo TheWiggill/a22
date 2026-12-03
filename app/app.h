@@ -38,7 +38,17 @@ void app_splash(void);                   /* instrument comes up */
  * (0x97000..0xDFFFF): nowhere near the boot loader, the app, the panel's calibration (0xDC000) or the
  * update's staging (0xE0000 up). The numbers are written in the records: never renumber them. */
 enum { OBJ_STATE, OBJ_PANEL, OBJ_LOOP, OBJ_NOBJ };
+#if PLAT_SMK37
+/* The SMK-37 (fm1-base board = "smk37"): 0xFC000 is in its protected USR area, so the state takes the board's settings
+ * pair (PLAT_GLOB, 0xEB000) and the panel's calibration its autosave pair (0xA1000); the loop's pair is the top of its
+ * data area (0xC2000..0xE9FFF), with the ring and the projects under it (app.c) */
+#define APP_STORE_MAP {PLAT_GLOB, 0xA1000u, 0xE8000u}
+/* the store's owner tag (fm1-base device/plat_smk37.c): A22's own family, so another firmware's data is cleared at
+ * the first start, and A22's when another firmware starts after it */
+#define APP_DATA_FAMILY "A22"
+#else
 #define APP_STORE_MAP {0xFC000u, 0xDC000u, 0xDE000u}
+#endif
 
 #ifdef PLAT_HOST                         /* the host simulator's script: "badstart" (app.c) */
 #define APP_HOST_CMD

@@ -194,3 +194,23 @@ uint32_t h1_voices_active(void);
  * sliders from this; set() moves a control there outright, the way a slider wants. */
 int h1_control(int enc, int *lo, int *hi, const char **name, const char **text);
 void h1_control_set(int enc, int value);
+
+/* The M-VAVE SMK-37 (fm1-base board = "smk37", which defines PLAT_SMK37 1; 0 or undefined everywhere else, so the
+ * FM-1 build, the host simulator and the browser's are as they were). The 27 FM-1 keys keep h1_key's numbers; the SMK's
+ * five keys below them (C3..E3) are -5..-1 and its five above (G#5..C6) 27..31. */
+#if defined(PLAT_SMK37) && PLAT_SMK37
+#define H1_SMK37 1
+#else
+#define H1_SMK37 0
+#endif
+#if H1_SMK37
+#define H1_KEY_LO (-5)                           /* C3 */
+#define H1_KEY_HI 31                             /* C6 */
+void h1_key_vel(int key, int down, int vel);     /* a key with its velocity (1..127, at down): -5..31, 0 = F3. The FM-1's
+                                                  * 27 go through h1_key (snapshots, punches, chord pads alike); the
+                                                  * outer ten play notes only */
+void h1_wheels(int bend, int mod);               /* every frame: pitch -8192..8191 (+-2 semitones), mod 0..127 (vibrato
+                                                  * at 10 Hz, up to +-1 semitone), on the track in hand */
+void h1_track_level(int t, int level);           /* a fader: track t's (0..3) volume, 0..100, shown as it moves */
+int h1_track_now(void);                          /* the track in hand, 0..3 (its colour on the pads) */
+#endif
